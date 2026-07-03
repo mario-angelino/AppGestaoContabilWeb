@@ -1,132 +1,97 @@
-import { useState } from 'react'
-import { FileBarChart, Search, Printer } from 'lucide-react'
-import { calcularDF, type CalcDFResult } from '../../lib/dfUtils'
-import { fetchBalanceteItens, fetchPlanoItens, fetchLinks, fetchCamposCalculados, type DFParams } from '../../lib/dfData'
-import DFFiltro from './DFFiltro'
+import { useMemo, useState } from 'react'
+import { Printer, ClipboardCheck } from 'lucide-react'
+import { type TipoDF } from '../../lib/dfData'
+import { useDFsContext } from './DFsContext'
 import DemonstracaoView from './DemonstracaoView'
 import ImprimirModal from './ImprimirModal'
+import CheckSaldosNEsModal from './CheckSaldosNEsModal'
 
-interface Resultado {
-  tipo: DFParams['tipo']
-  params: DFParams
-  dfFinal: CalcDFResult
-  dfInicial?: CalcDFResult
-}
+const TIPOS: { value: TipoDF; label: string; disabled?: boolean }[] = [
+  { value: 'DRE', label: 'DRE' },
+  { value: 'BP', label: 'Balanço Patrimonial' },
+  { value: 'DMPL', label: 'DMPL (em breve)', disabled: true },
+  { value: 'DFC', label: 'DFC (em breve)', disabled: true },
+]
 
 export default function Demonstracoes() {
-  const [params, setParams] = useState<DFParams | null>(null)
-  const [resultado, setResultado] = useState<Resultado | null>(null)
-  const [buscando, setBuscando] = useState(false)
+  const { params, resultado } = useDFsContext()
+  const [tipo, setTipo] = useState<TipoDF>('DRE')
   const [showImprimir, setShowImprimir] = useState(false)
+  const [showCheck, setShowCheck] = useState(false)
 
-  const canBuscar = params != null
+  const paramsComTipo = useMemo(
+    () => (params ? { ...params, tipo } : null),
+    [params, tipo],
+  )
 
-  async function handleBuscar() {
-    if (!params) return
-    setBuscando(true)
-    try {
-      if (params.tipo === 'DMPL' || params.tipo === 'DFC') {
-        setResultado({ tipo: params.tipo, params, dfFinal: { gruposResultado: [], gruposBP: [], totalResultado: 0, totalAtivo: 0, totalPassivoEPL: 0 } })
-        return
-      }
-
-      const [links, camposCalculados] = await Promise.all([
-        fetchLinks(),
-        fetchCamposCalculados(),
-      ])
-
-      const [bItemsFinal, planoItensFinal] = await Promise.all([
-        fetchBalanceteItens(params.periodo2.balanceteId),
-        fetchPlanoItens(params.periodo2.planoContasId),
-      ])
-      const dfFinal = calcularDF(bItemsFinal, planoItensFinal, links, camposCalculados)
-
-      let dfInicial: CalcDFResult | undefined
-      if (params.periodo1) {
-        const bItemsInicial = await fetchBalanceteItens(params.periodo1.balanceteId)
-        const planoItensInicial = params.periodo1.planoContasId === params.periodo2.planoContasId
-          ? planoItensFinal
-          : await fetchPlanoItens(params.periodo1.planoContasId)
-        dfInicial = calcularDF(bItemsInicial, planoItensInicial, links, camposCalculados)
-      }
-
-      setResultado({ tipo: params.tipo, params, dfFinal, dfInicial })
-    } finally {
-      setBuscando(false)
-    }
+  if (!paramsComTipo || !resultado) {
+    return (
+      <p className="text-sm text-gray-400 text-center py-20">
+        Selecione os filtros e clique em "Buscar" para visualizar a demonstração.
+      </p>
+    )
   }
 
+  const { dfFinal, dfInicial } = resultado
+  const canModal = tipo !== 'DMPL' && tipo !== 'DFC'
+
   return (
-    <div className="flex-1 flex flex-col">
-      {/* Page header */}
-      <div className="px-8 py-6 border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <FileBarChart size={22} className="text-blue-600" />
-          <div>
-            <h1 className="text-lg font-semibold text-gray-900">Demonstrações</h1>
-            <p className="text-sm text-gray-500 mt-0.5">Selecione empresa, período(s) e a demonstração desejada</p>
-          </div>
-        </div>
+    <div>
+      {/* Seletor de tipo + botões */}
+      <div className="flex items-center gap-3 mb-6">
+        <select
+          value={tipo}
+          onChange={e => setTipo(e.target.value as TipoDF)}
+          className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white"
+        >
+          {TIPOS.map(t => (
+            <option key={t.value} value={t.value} disabled={t.disabled}>{t.label}</option>
+          ))}
+        </select>
+
+        <button
+          onClick={() => setShowImprimir(true)}
+          disabled={!canModal}
+          className="flex items-center gap-2 border border-gray-300 text-gray-700 px-5 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          <Printer size={16} />
+          Imprimir
+        </button>
+
+        <button
+          onClick={() => setShowCheck(true)}
+          disabled={tipo !== 'DRE' && tipo !== 'BP'}
+          className="flex items-center gap-2 border border-gray-300 text-gray-700 px-5 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          <ClipboardCheck size={16} />
+          Check saldos NEs
+        </button>
       </div>
 
-      {/* Filtros */}
-      <div className="px-8 py-6 border-b border-gray-200">
-        <DFFiltro onChange={setParams} />
+      <DemonstracaoView
+        tipo={tipo}
+        params={paramsComTipo}
+        dfFinal={dfFinal}
+        dfInicial={dfInicial}
+      />
 
-        <div className="flex items-center gap-3 mt-5">
-          <button
-            onClick={handleBuscar}
-            disabled={!canBuscar || buscando}
-            className="flex items-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {buscando ? (
-              <>
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Buscando…
-              </>
-            ) : (
-              <>
-                <Search size={16} />
-                Buscar
-              </>
-            )}
-          </button>
-
-          <button
-            onClick={() => setShowImprimir(true)}
-            disabled={!resultado || resultado.tipo === 'DMPL' || resultado.tipo === 'DFC'}
-            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            <Printer size={16} />
-            Imprimir
-          </button>
-        </div>
-      </div>
-
-      {/* Resultado */}
-      <div className="flex-1 px-8 py-6 overflow-y-auto">
-        {!resultado && (
-          <p className="text-sm text-gray-400 text-center py-20">
-            Selecione os filtros e clique em "Buscar" para visualizar a demonstração.
-          </p>
-        )}
-        {resultado && (
-          <DemonstracaoView
-            tipo={resultado.tipo}
-            params={resultado.params}
-            dfFinal={resultado.dfFinal}
-            dfInicial={resultado.dfInicial}
-          />
-        )}
-      </div>
-
-      {showImprimir && resultado && resultado.tipo !== 'DMPL' && resultado.tipo !== 'DFC' && (
+      {showImprimir && canModal && (
         <ImprimirModal
-          params={resultado.params}
-          dfFinal={resultado.dfFinal}
-          dfInicial={resultado.dfInicial}
-          tipoAtual={resultado.tipo}
+          params={paramsComTipo}
+          dfFinal={dfFinal}
+          dfInicial={dfInicial}
+          tipoAtual={tipo}
           onClose={() => setShowImprimir(false)}
+        />
+      )}
+
+      {showCheck && (tipo === 'DRE' || tipo === 'BP') && (
+        <CheckSaldosNEsModal
+          params={paramsComTipo}
+          dfFinal={dfFinal}
+          dfInicial={dfInicial}
+          tipoAtual={tipo}
+          onClose={() => setShowCheck(false)}
         />
       )}
     </div>

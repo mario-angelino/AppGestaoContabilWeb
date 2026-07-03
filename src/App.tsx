@@ -16,6 +16,7 @@ import ClassNotaExplicativa from './pages/crud/ClassNotaExplicativa'
 import ClassPapelTrabalho from './pages/crud/ClassPapelTrabalho'
 import Balancetes from './pages/Balancetes'
 import Dashboard from './pages/Dashboard'
+import DFsLayout from './pages/DFs/DFsLayout'
 import Demonstracoes from './pages/DFs/Demonstracoes'
 import NotasExplicativas from './pages/DFs/NotasExplicativas'
 
@@ -36,8 +37,11 @@ function App(): JSX.Element {
                   <Route path="/planos" element={<PlanoContas />} />
                   <Route path="/planos/:id/itens" element={<ItensPlano />} />
                   <Route path="/balancetes" element={<Balancetes />} />
-                  <Route path="/dfs/demonstracoes" element={<Demonstracoes />} />
-                  <Route path="/dfs/notas-explicativas" element={<NotasExplicativas />} />
+                  <Route path="/dfs" element={<DFsLayout />}>
+                    <Route index element={<Navigate to="demonstracoes" replace />} />
+                    <Route path="demonstracoes" element={<Demonstracoes />} />
+                    <Route path="notas-explicativas" element={<NotasExplicativas />} />
+                  </Route>
                   <Route path="/vigencias" element={<Vigencias />} />
                   <Route path="/empresas" element={<Empresas />} />
                   <Route path="/crud/grupo" element={<ClassGrupo />} />

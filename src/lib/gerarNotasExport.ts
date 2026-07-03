@@ -1,9 +1,11 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, VerticalAlign, WidthType, BorderStyle, HeightRule, TableLayoutType } from 'docx'
-import { fmtMoeda, isAtivoSg, periodoLabel, type NotaQuadro } from './dfUtils'
+import { fmtMoeda, isAtivoSg, periodoLabel, podeAgruparCNC, podeAgruparAP, montarQuadroAgrupado, descComSinal, type NotaQuadro, type QuadroAgrupadoRender, type ModoAgrupamento } from './dfUtils'
 import type { DFParams } from './dfData'
 import type { TipoNota } from './notasExplicativasData'
+import type { NotaInvestExport, InfoDisplayRow, MovDisplayRow, SubnotaExport } from './notasInvestData'
+import type { NotaPlExport, SubnotaPlExport } from './notasPlData'
 import { addHeader } from './gerarDFpdf'
 import { buildPageHeader, buildDocxBodyHeader, dataExtenso, cell, downloadBlob } from './gerarDFdocx'
 import { addHtmlToPdf, htmlToDocxBlocks, lastAutoTableFinalY } from './richTextExport'
@@ -19,6 +21,20 @@ export interface NotaParaImpressao {
   textoAntes: string
   textoDepois: string
   quadros: NotaQuadro[]
+  modoAgrupamento?: ModoAgrupamento // 'cnc' | 'ap' | 'nenhum'
+  invest?: NotaInvestExport // preenchido para notas de tipo 'investimento'
+  pl?: NotaPlExport // preenchido para notas de tipo 'patrimonio_liquido'
+}
+
+// Quotas e % não passam pelo formatador de moeda/milhares (não são valores em R$).
+const fmtQuotasExp = (v: number) => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
+const fmtPercentExp = (v: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+/** Resolve o modo de agrupamento efetivo de uma nota de quadro (respeita as condições). */
+function modoAgrupamentoEfetivo(nota: NotaParaImpressao): 'cnc' | 'ap' | null {
+  if (nota.modoAgrupamento === 'cnc' && podeAgruparCNC(nota.quadros)) return 'cnc'
+  if (nota.modoAgrupamento === 'ap' && podeAgruparAP(nota.quadros)) return 'ap'
+  return null
 }
 
 /** Espaço de uma linha em branco entre os elementos da nota (título, textos e quadro), em mm. */
@@ -119,7 +135,143 @@ function deveExibirResumo(quadros: NotaQuadro[]): boolean {
   return temAtivo && temPassivo
 }
 
+// ── Nota de investimento (tabelas de 6 colunas) ────────────────────────────
+
+interface InvestLinha { nome: string; isWrapper: boolean; valores: number[] }
+
+const HEADERS_INFO = ['Investida', 'Ativo', 'Passivo', 'PL', 'Receita Líquida', 'Resultado']
+const HEADERS_MOV = ['Investida', 'Saldo inicial', 'Dividendos deliberados', 'Ajuste de Saldo', 'Equivalência Patrimonial', 'Saldo final']
+
+function investLinhas(sub: SubnotaExport): { headers: string[]; linhas: InvestLinha[]; totais: number[] } | null {
+  if (sub.infoRows) {
+    const linhas = sub.infoRows.map(r => ({ nome: r.nome, isWrapper: r.isWrapper, valores: [r.ativo, r.passivo, r.pl, r.receitaLiquida, r.resultado] }))
+    return { headers: HEADERS_INFO, linhas, totais: somaColunas(linhas) }
+  }
+  if (sub.movRows) {
+    const linhas = sub.movRows.map(r => ({ nome: r.nome, isWrapper: r.isWrapper, valores: [r.saldoInicial, r.dividendos, r.ajuste, r.equivalencia, r.saldoFinal] }))
+    return { headers: HEADERS_MOV, linhas, totais: somaColunas(linhas) }
+  }
+  return null
+}
+
+function somaColunas(linhas: InvestLinha[]): number[] {
+  return [0, 1, 2, 3, 4].map(i => linhas.reduce((a, l) => a + l.valores[i], 0))
+}
+
+function tituloSubnota(sub: SubnotaExport): string {
+  return sub.numero ? `${sub.numero} — ${sub.titulo}` : sub.titulo
+}
+
 // ── PDF ──────────────────────────────────────────────────────────────────
+
+function investTablePdf(doc: jsPDF, headers: string[], linhas: InvestLinha[], totais: number[], x: number, maxWidth: number, y: number, fmt: (v: number) => string): number {
+  const head = [headers]
+  const body = linhas.map(l => [l.nome, ...l.valores.map(v => fmt(v))])
+  const foot: CellDef[][] = [[
+    { content: 'Total', styles: { fontStyle: 'bold' } },
+    ...totais.map(v => ({ content: fmt(v), styles: { fontStyle: 'bold' as const, halign: 'right' as const } })),
+  ]]
+  const nameW = maxWidth * 0.28
+  const valW = (maxWidth - nameW) / 5
+  const colStyles: Record<number, object> = { 0: { cellWidth: nameW } }
+  for (let i = 1; i <= 5; i++) colStyles[i] = { cellWidth: valW, halign: 'right' as const }
+  const pageW = doc.internal.pageSize.getWidth()
+  autoTable(doc, {
+    startY: y,
+    head,
+    body,
+    foot,
+    theme: 'plain',
+    styles: { fontSize: 9, cellPadding: 1.2 },
+    headStyles: { fontStyle: 'bold' },
+    columnStyles: colStyles,
+    margin: { left: x, right: pageW - x - maxWidth },
+  })
+  return lastAutoTableFinalY(doc) + 4
+}
+
+function subnotaInvestToPdf(doc: jsPDF, sub: SubnotaExport, margin: number, maxWidth: number, startY: number, fmt: (v: number) => string): number {
+  let y = startY
+  const pageH = doc.internal.pageSize.getHeight()
+  if (y > pageH - 40) { doc.addPage(); y = 20 }
+
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(11)
+  doc.setTextColor(20, 20, 20)
+  for (const ln of doc.splitTextToSize(tituloSubnota(sub), maxWidth) as string[]) {
+    doc.text(ln, margin, y)
+    y += 5
+  }
+  y += 2
+
+  if (sub.textoAntes && sub.textoAntes !== '<p></p>') {
+    y = addHtmlToPdf(doc, sub.textoAntes, margin, maxWidth, y, margin)
+    y += BLANK_LINE
+  }
+  const tab = investLinhas(sub)
+  if (tab) {
+    y = investTablePdf(doc, tab.headers, tab.linhas, tab.totais, margin, maxWidth, y, fmt)
+    y += 2
+  }
+  if (sub.textoDepois && sub.textoDepois !== '<p></p>') {
+    y = addHtmlToPdf(doc, sub.textoDepois, margin, maxWidth, y, margin)
+  }
+  return y + BLANK_LINE
+}
+
+// ── Nota de patrimônio líquido (quadro Capital Social: 4 colunas) ──────────
+
+const HEADERS_CAPITAL = ['Sócio', 'Quotas', '%', 'Valor (R$)']
+
+function capitalTablePdf(doc: jsPDF, dados: NonNullable<SubnotaPlExport['capital']>, x: number, maxWidth: number, y: number, fmt: (v: number) => string): number {
+  const head = [HEADERS_CAPITAL]
+  const body = dados.rows.map(r => [r.desc, fmtQuotasExp(r.quotas), fmtPercentExp(r.percentual), fmt(r.valor)])
+  const foot: CellDef[][] = [[
+    { content: 'Total', styles: { fontStyle: 'bold' } },
+    { content: fmtQuotasExp(dados.totalQuotas), styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: fmtPercentExp(dados.totalPercentual), styles: { fontStyle: 'bold', halign: 'right' } },
+    { content: fmt(dados.totalValor), styles: { fontStyle: 'bold', halign: 'right' } },
+  ]]
+  const nameW = maxWidth * 0.4
+  const valW = (maxWidth - nameW) / 3
+  const colStyles: Record<number, object> = { 0: { cellWidth: nameW } }
+  for (let i = 1; i <= 3; i++) colStyles[i] = { cellWidth: valW, halign: 'right' as const }
+  const pageW = doc.internal.pageSize.getWidth()
+  autoTable(doc, {
+    startY: y, head, body, foot, theme: 'plain',
+    styles: { fontSize: 10, cellPadding: 1.2 },
+    headStyles: { fontStyle: 'bold' },
+    columnStyles: colStyles,
+    margin: { left: x, right: pageW - x - maxWidth },
+  })
+  return lastAutoTableFinalY(doc) + 4
+}
+
+function subnotaPlToPdf(doc: jsPDF, sub: SubnotaPlExport, margin: number, maxWidth: number, startY: number, fmt: (v: number) => string): number {
+  let y = startY
+  const pageH = doc.internal.pageSize.getHeight()
+  if (y > pageH - 40) { doc.addPage(); y = 20 }
+
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(11)
+  doc.setTextColor(20, 20, 20)
+  const titulo = sub.numero ? `${sub.numero} — ${sub.titulo}` : sub.titulo
+  for (const ln of doc.splitTextToSize(titulo, maxWidth) as string[]) { doc.text(ln, margin, y); y += 5 }
+  y += 2
+
+  if (sub.textoAntes && sub.textoAntes !== '<p></p>') {
+    y = addHtmlToPdf(doc, sub.textoAntes, margin, maxWidth, y, margin)
+    y += BLANK_LINE
+  }
+  if (sub.capital && sub.capital.rows.length > 0) {
+    y = capitalTablePdf(doc, sub.capital, margin, maxWidth, y, fmt)
+    y += 2
+  }
+  if (sub.textoDepois && sub.textoDepois !== '<p></p>') {
+    y = addHtmlToPdf(doc, sub.textoDepois, margin, maxWidth, y, margin)
+  }
+  return y + BLANK_LINE
+}
 
 function renderQuadroPdf(doc: jsPDF, quadro: NotaQuadro, params: DFParams, x: number, maxWidth: number, startY: number, fmt: (v: number) => string): number {
   const hasDual = !!params.periodo1
@@ -129,20 +281,31 @@ function renderQuadroPdf(doc: jsPDF, quadro: NotaQuadro, params: DFParams, x: nu
     ? [['', periodoLabel(params.periodo1!), periodoLabel(params.periodo2)]]
     : [['', periodoLabel(params.periodo2)]]
 
-  const body = quadro.linhas.map(l => hasDual
-    ? [l.desc_ne, fmt(l.saldoInicial ?? 0), fmt(l.saldoFinal)]
-    : [l.desc_ne, fmt(l.saldoFinal)])
+  const boldR = { fontStyle: 'bold' as const, halign: 'right' as const }
+  const body: CellDef[][] = quadro.linhas.map(l => {
+    if (l.isBlank) return hasDual ? ['', '', ''] : ['', '']
+    if (l.isCalculado) {
+      return hasDual
+        ? [{ content: l.desc_ne, styles: { fontStyle: 'bold' as const } }, { content: fmt(l.saldoInicial ?? 0), styles: boldR }, { content: fmt(l.saldoFinal), styles: boldR }]
+        : [{ content: l.desc_ne, styles: { fontStyle: 'bold' as const } }, { content: fmt(l.saldoFinal), styles: boldR }]
+    }
+    return hasDual
+      ? [descComSinal(l), fmt(l.saldoInicial ?? 0), fmt(l.saldoFinal)]
+      : [descComSinal(l), fmt(l.saldoFinal)]
+  })
 
-  const foot: CellDef[][] = hasDual
-    ? [[
-        { content: '', styles: { fontStyle: 'bold' } },
-        { content: fmt(quadro.subtotalInicial ?? 0), styles: { fontStyle: 'bold', halign: 'right' } },
-        { content: fmt(quadro.subtotalFinal), styles: { fontStyle: 'bold', halign: 'right' } },
-      ]]
-    : [[
-        { content: '', styles: { fontStyle: 'bold' } },
-        { content: fmt(quadro.subtotalFinal), styles: { fontStyle: 'bold', halign: 'right' } },
-      ]]
+  const foot: CellDef[][] | undefined = quadro.ocultarSubtotal
+    ? undefined
+    : hasDual
+      ? [[
+          { content: '', styles: { fontStyle: 'bold' } },
+          { content: fmt(quadro.subtotalInicial ?? 0), styles: { fontStyle: 'bold', halign: 'right' } },
+          { content: fmt(quadro.subtotalFinal), styles: { fontStyle: 'bold', halign: 'right' } },
+        ]]
+      : [[
+          { content: '', styles: { fontStyle: 'bold' } },
+          { content: fmt(quadro.subtotalFinal), styles: { fontStyle: 'bold', halign: 'right' } },
+        ]]
 
   const colStyles: Record<number, object> = hasDual
     ? { 0: { cellWidth: maxWidth * 0.5 }, 1: { cellWidth: maxWidth * 0.25, halign: 'right' as const }, 2: { cellWidth: maxWidth * 0.25, halign: 'right' as const } }
@@ -204,6 +367,50 @@ function renderResumoPdf(doc: jsPDF, quadros: NotaQuadro[], params: DFParams, x:
   return lastAutoTableFinalY(doc) + 4
 }
 
+function renderQuadroAgrupadoPdf(doc: jsPDF, agrupado: QuadroAgrupadoRender, params: DFParams, x: number, maxWidth: number, startY: number, fmt: (v: number) => string): number {
+  const hasDual = !!params.periodo1
+  const pageW = doc.internal.pageSize.getWidth()
+  const colStyles: Record<number, object> = hasDual
+    ? { 0: { cellWidth: maxWidth * 0.5 }, 1: { cellWidth: maxWidth * 0.25, halign: 'right' as const }, 2: { cellWidth: maxWidth * 0.25, halign: 'right' as const } }
+    : { 0: { cellWidth: maxWidth * 0.65 }, 1: { cellWidth: maxWidth * 0.35, halign: 'right' as const } }
+
+  const head = hasDual
+    ? [['', periodoLabel(params.periodo1!), periodoLabel(params.periodo2)]]
+    : [['', periodoLabel(params.periodo2)]]
+  const body = agrupado.linhas.map(l => hasDual
+    ? [l.desc_ne, fmt(l.saldoInicial ?? 0), fmt(l.saldoFinal)]
+    : [l.desc_ne, fmt(l.saldoFinal)])
+
+  const linha = (label: string, ini: number, fim: number): CellDef[] => hasDual
+    ? [{ content: label, styles: { fontStyle: 'bold' } }, { content: fmt(ini), styles: { fontStyle: 'bold', halign: 'right' } }, { content: fmt(fim), styles: { fontStyle: 'bold', halign: 'right' } }]
+    : [{ content: label, styles: { fontStyle: 'bold' } }, { content: fmt(fim), styles: { fontStyle: 'bold', halign: 'right' } }]
+
+  autoTable(doc, {
+    startY: startY,
+    head,
+    body,
+    foot: [linha('Total', agrupado.totalInicial ?? 0, agrupado.totalFinal)],
+    theme: 'plain',
+    styles: { fontSize: 12, cellPadding: 1.5 },
+    headStyles: { fontStyle: 'bold' },
+    columnStyles: colStyles,
+    margin: { left: x, right: pageW - x - maxWidth },
+  })
+  let y = lastAutoTableFinalY(doc) + 2
+
+  const miniBody: CellDef[][] = agrupado.rodape.map(r => linha(r.label, r.inicial ?? 0, r.final))
+  autoTable(doc, {
+    startY: y,
+    body: miniBody,
+    theme: 'plain',
+    styles: { fontSize: 12, cellPadding: 1.5 },
+    columnStyles: colStyles,
+    margin: { left: x, right: pageW - x - maxWidth },
+  })
+  y = lastAutoTableFinalY(doc) + 4
+  return y
+}
+
 export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[], emMilhares = false): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const margin = 15
@@ -228,6 +435,20 @@ export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[]
     }
     y += BLANK_LINE
 
+    if (nota.tipo === 'investimento' && nota.invest) {
+      for (const sub of nota.invest.subnotas) {
+        y = subnotaInvestToPdf(doc, sub, margin, maxWidth, y, fmt)
+      }
+      continue
+    }
+
+    if (nota.tipo === 'patrimonio_liquido' && nota.pl) {
+      for (const sub of nota.pl.subnotas) {
+        y = subnotaPlToPdf(doc, sub, margin, maxWidth, y, fmt)
+      }
+      continue
+    }
+
     const temTextoAntes = !!nota.textoAntes && nota.textoAntes !== '<p></p>'
     if (temTextoAntes) {
       y = addHtmlToPdf(doc, nota.textoAntes, margin, maxWidth, y, margin)
@@ -235,12 +456,17 @@ export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[]
     }
 
     if (nota.tipo === 'quadro') {
-      for (const quadro of nota.quadros) {
-        y = renderQuadroPdf(doc, quadro, params, margin, maxWidth, y, fmt)
-      }
-      if (deveExibirResumo(nota.quadros)) {
-        y = renderResumoPdf(doc, nota.quadros, params, margin, maxWidth, y, fmt)
-        y += BLANK_LINE
+      const modoAgr = modoAgrupamentoEfetivo(nota)
+      if (modoAgr) {
+        y = renderQuadroAgrupadoPdf(doc, montarQuadroAgrupado(nota.quadros, modoAgr), params, margin, maxWidth, y, fmt)
+      } else {
+        for (const quadro of nota.quadros) {
+          y = renderQuadroPdf(doc, quadro, params, margin, maxWidth, y, fmt)
+        }
+        if (deveExibirResumo(nota.quadros)) {
+          y = renderResumoPdf(doc, nota.quadros, params, margin, maxWidth, y, fmt)
+          y += BLANK_LINE
+        }
       }
     }
 
@@ -274,32 +500,42 @@ function quadroToDocx(quadro: NotaQuadro, params: DFParams, showLabel = false, f
   const rows: TableRow[] = [new TableRow({ height: ROW_HEIGHT, children: headCells })]
 
   for (const linha of quadro.linhas) {
+    if (linha.isBlank) {
+      const blankCells = hasDual
+        ? [cell('', { size: 24, font: 'Arial', width: cw[0] }), cell('', { size: 24, font: 'Arial', width: cw[1] }), spacerCell(), cell('', { size: 24, font: 'Arial', width: cw[3] })]
+        : [cell('', { size: 24, font: 'Arial', width: cw[0] }), cell('', { size: 24, font: 'Arial', width: cw[1] })]
+      rows.push(new TableRow({ height: ROW_HEIGHT, children: blankCells }))
+      continue
+    }
+    const b = !!linha.isCalculado
     const cells = hasDual
       ? [
-          cell(linha.desc_ne, { size: 24, font: 'Arial', width: cw[0] }),
-          cell(fmt(linha.saldoInicial ?? 0), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[1] }),
+          cell(descComSinal(linha), { bold: b, size: 24, font: 'Arial', width: cw[0] }),
+          cell(fmt(linha.saldoInicial ?? 0), { bold: b, align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[1] }),
           spacerCell(),
-          cell(fmt(linha.saldoFinal), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[3] }),
+          cell(fmt(linha.saldoFinal), { bold: b, align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[3] }),
         ]
       : [
-          cell(linha.desc_ne, { size: 24, font: 'Arial', width: cw[0] }),
-          cell(fmt(linha.saldoFinal), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[1] }),
+          cell(descComSinal(linha), { bold: b, size: 24, font: 'Arial', width: cw[0] }),
+          cell(fmt(linha.saldoFinal), { bold: b, align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[1] }),
         ]
     rows.push(new TableRow({ height: ROW_HEIGHT, children: cells }))
   }
 
-  const subtotalCells = hasDual
-    ? [
-        cell('', { size: 24, font: 'Arial', width: cw[0] }),
-        subtotalCell(fmt(quadro.subtotalInicial ?? 0), { align: AlignmentType.RIGHT, widthDxa: cw[1] }),
-        spacerCell(),
-        subtotalCell(fmt(quadro.subtotalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[3] }),
-      ]
-    : [
-        cell('', { size: 24, font: 'Arial', width: cw[0] }),
-        subtotalCell(fmt(quadro.subtotalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[1] }),
-      ]
-  rows.push(new TableRow({ height: ROW_HEIGHT, children: subtotalCells }))
+  if (!quadro.ocultarSubtotal) {
+    const subtotalCells = hasDual
+      ? [
+          cell('', { size: 24, font: 'Arial', width: cw[0] }),
+          subtotalCell(fmt(quadro.subtotalInicial ?? 0), { align: AlignmentType.RIGHT, widthDxa: cw[1] }),
+          spacerCell(),
+          subtotalCell(fmt(quadro.subtotalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[3] }),
+        ]
+      : [
+          cell('', { size: 24, font: 'Arial', width: cw[0] }),
+          subtotalCell(fmt(quadro.subtotalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[1] }),
+        ]
+    rows.push(new TableRow({ height: ROW_HEIGHT, children: subtotalCells }))
+  }
 
   const result: (Paragraph | Table)[] = []
   if (showLabel) {
@@ -378,6 +614,135 @@ function resumoToDocx(quadros: NotaQuadro[], params: DFParams, fmt: (v: number) 
   return new Table({ width: { size: TOTAL_DXA, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: cw, borders: NO_BORDERS, rows, alignment: AlignmentType.RIGHT })
 }
 
+// Larguras da tabela de investimento: 1 coluna de nome + 5 de valores (= TOTAL_DXA)
+const INV_VAL_DXA = 1320
+const INV_NAME_DXA = TOTAL_DXA - INV_VAL_DXA * 5 // 3038
+const INV_WIDTHS = [INV_NAME_DXA, INV_VAL_DXA, INV_VAL_DXA, INV_VAL_DXA, INV_VAL_DXA, INV_VAL_DXA]
+
+function investTableDocx(headers: string[], linhas: InvestLinha[], totais: number[], fmt: (v: number) => string): Table {
+  const headCells = headers.map((h, i) =>
+    i === 0
+      ? cell(h, { bold: true, size: 24, font: 'Arial', width: INV_WIDTHS[0] })
+      : dateHeaderCell(h, INV_WIDTHS[i]),
+  )
+  const rows: TableRow[] = [new TableRow({ height: ROW_HEIGHT, children: headCells })]
+  for (const l of linhas) {
+    const cells = [cell(l.nome, { bold: l.isWrapper, size: 24, font: 'Arial', width: INV_WIDTHS[0] })]
+    l.valores.forEach((v, i) => cells.push(cell(fmt(v), { bold: l.isWrapper, align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: INV_WIDTHS[i + 1] })))
+    rows.push(new TableRow({ height: ROW_HEIGHT, children: cells }))
+  }
+  const totalCells = [cell('Total', { bold: true, size: 24, font: 'Arial', width: INV_WIDTHS[0] })]
+  totais.forEach((v, i) => totalCells.push(subtotalCell(fmt(v), { align: AlignmentType.RIGHT, widthDxa: INV_WIDTHS[i + 1] })))
+  rows.push(new TableRow({ height: ROW_HEIGHT, children: totalCells }))
+  return new Table({ width: { size: TOTAL_DXA, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: INV_WIDTHS, borders: NO_BORDERS, rows })
+}
+
+function subnotaInvestToDocx(sub: SubnotaExport, fmt: (v: number) => string): (Paragraph | Table)[] {
+  const out: (Paragraph | Table)[] = []
+  out.push(new Paragraph({ children: [new TextRun({ text: tituloSubnota(sub), bold: true, size: 24, font: 'Arial' })] }))
+  out.push(new Paragraph({ text: '' }))
+  if (sub.textoAntes && sub.textoAntes !== '<p></p>') {
+    out.push(...htmlToDocxBlocks(sub.textoAntes))
+    out.push(new Paragraph({ text: '' }))
+  }
+  const tab = investLinhas(sub)
+  if (tab) {
+    out.push(investTableDocx(tab.headers, tab.linhas, tab.totais, fmt))
+    out.push(new Paragraph({ text: '' }))
+  }
+  if (sub.textoDepois && sub.textoDepois !== '<p></p>') {
+    out.push(...htmlToDocxBlocks(sub.textoDepois))
+  }
+  out.push(new Paragraph({ text: '' }))
+  return out
+}
+
+// ── Nota de patrimônio líquido (DOCX) ──────────────────────────────────────
+
+const CAP_VAL_DXA = 1587
+const CAP_PERC_DXA = 1000
+const CAP_NAME_DXA = TOTAL_DXA - CAP_VAL_DXA * 2 - CAP_PERC_DXA // 5464
+const CAP_WIDTHS = [CAP_NAME_DXA, CAP_VAL_DXA, CAP_PERC_DXA, CAP_VAL_DXA]
+
+function capitalTableDocx(dados: NonNullable<SubnotaPlExport['capital']>, fmt: (v: number) => string): Table {
+  const headCells = [
+    cell(HEADERS_CAPITAL[0], { bold: true, size: 24, font: 'Arial', width: CAP_WIDTHS[0] }),
+    dateHeaderCell(HEADERS_CAPITAL[1], CAP_WIDTHS[1]),
+    dateHeaderCell(HEADERS_CAPITAL[2], CAP_WIDTHS[2]),
+    dateHeaderCell(HEADERS_CAPITAL[3], CAP_WIDTHS[3]),
+  ]
+  const rows: TableRow[] = [new TableRow({ height: ROW_HEIGHT, children: headCells })]
+  for (const r of dados.rows) {
+    rows.push(new TableRow({ height: ROW_HEIGHT, children: [
+      cell(r.desc, { size: 24, font: 'Arial', width: CAP_WIDTHS[0] }),
+      cell(fmtQuotasExp(r.quotas), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: CAP_WIDTHS[1] }),
+      cell(fmtPercentExp(r.percentual), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: CAP_WIDTHS[2] }),
+      cell(fmt(r.valor), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: CAP_WIDTHS[3] }),
+    ] }))
+  }
+  rows.push(new TableRow({ height: ROW_HEIGHT, children: [
+    cell('Total', { bold: true, size: 24, font: 'Arial', width: CAP_WIDTHS[0] }),
+    subtotalCell(fmtQuotasExp(dados.totalQuotas), { align: AlignmentType.RIGHT, widthDxa: CAP_WIDTHS[1] }),
+    subtotalCell(fmtPercentExp(dados.totalPercentual), { align: AlignmentType.RIGHT, widthDxa: CAP_WIDTHS[2] }),
+    subtotalCell(fmt(dados.totalValor), { align: AlignmentType.RIGHT, widthDxa: CAP_WIDTHS[3] }),
+  ] }))
+  return new Table({ width: { size: TOTAL_DXA, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: CAP_WIDTHS, borders: NO_BORDERS, rows })
+}
+
+function subnotaPlToDocx(sub: SubnotaPlExport, fmt: (v: number) => string): (Paragraph | Table)[] {
+  const out: (Paragraph | Table)[] = []
+  const titulo = sub.numero ? `${sub.numero} — ${sub.titulo}` : sub.titulo
+  out.push(new Paragraph({ children: [new TextRun({ text: titulo, bold: true, size: 24, font: 'Arial' })] }))
+  out.push(new Paragraph({ text: '' }))
+  if (sub.textoAntes && sub.textoAntes !== '<p></p>') {
+    out.push(...htmlToDocxBlocks(sub.textoAntes))
+    out.push(new Paragraph({ text: '' }))
+  }
+  if (sub.capital && sub.capital.rows.length > 0) {
+    out.push(capitalTableDocx(sub.capital, fmt))
+    out.push(new Paragraph({ text: '' }))
+  }
+  if (sub.textoDepois && sub.textoDepois !== '<p></p>') {
+    out.push(...htmlToDocxBlocks(sub.textoDepois))
+  }
+  out.push(new Paragraph({ text: '' }))
+  return out
+}
+
+function quadroAgrupadoToDocx(agrupado: QuadroAgrupadoRender, params: DFParams, fmt: (v: number) => string): (Paragraph | Table)[] {
+  const hasDual = !!params.periodo1
+  const cw = hasDual ? COL_WIDTHS_DUAL : COL_WIDTHS_SINGLE
+
+  const headCells = hasDual
+    ? [cell('', { size: 24, font: 'Arial', width: cw[0] }), dateHeaderCell(periodoLabel(params.periodo1!), cw[1]), spacerCell(), dateHeaderCell(periodoLabel(params.periodo2), cw[3])]
+    : [cell('', { size: 24, font: 'Arial', width: cw[0] }), dateHeaderCell(periodoLabel(params.periodo2), cw[1])]
+  const rows: TableRow[] = [new TableRow({ height: ROW_HEIGHT, children: headCells })]
+  for (const l of agrupado.linhas) {
+    const cells = hasDual
+      ? [cell(l.desc_ne, { size: 24, font: 'Arial', width: cw[0] }), cell(fmt(l.saldoInicial ?? 0), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[1] }), spacerCell(), cell(fmt(l.saldoFinal), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[3] })]
+      : [cell(l.desc_ne, { size: 24, font: 'Arial', width: cw[0] }), cell(fmt(l.saldoFinal), { align: AlignmentType.RIGHT, size: 24, font: 'Arial', width: cw[1] })]
+    rows.push(new TableRow({ height: ROW_HEIGHT, children: cells }))
+  }
+  const totalCells = hasDual
+    ? [cell('Total', { bold: true, size: 24, font: 'Arial', width: cw[0] }), subtotalCell(fmt(agrupado.totalInicial ?? 0), { align: AlignmentType.RIGHT, widthDxa: cw[1] }), spacerCell(), subtotalCell(fmt(agrupado.totalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[3] })]
+    : [cell('Total', { bold: true, size: 24, font: 'Arial', width: cw[0] }), subtotalCell(fmt(agrupado.totalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[1] })]
+  rows.push(new TableRow({ height: ROW_HEIGHT, children: totalCells }))
+  const mainTable = new Table({ width: { size: TOTAL_DXA, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: cw, borders: NO_BORDERS, rows, alignment: AlignmentType.RIGHT })
+
+  const miniRow = (label: string, ini: number, fim: number): TableRow => new TableRow({
+    height: ROW_HEIGHT,
+    children: hasDual
+      ? [cell(label, { bold: true, size: 24, font: 'Arial', width: cw[0] }), subtotalCell(fmt(ini), { align: AlignmentType.RIGHT, widthDxa: cw[1] }), spacerCell(), subtotalCell(fmt(fim), { align: AlignmentType.RIGHT, widthDxa: cw[3] })]
+      : [cell(label, { bold: true, size: 24, font: 'Arial', width: cw[0] }), subtotalCell(fmt(fim), { align: AlignmentType.RIGHT, widthDxa: cw[1] })],
+  })
+  const miniTable = new Table({
+    width: { size: TOTAL_DXA, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: cw, borders: NO_BORDERS, alignment: AlignmentType.RIGHT,
+    rows: agrupado.rodape.map(r => miniRow(r.label, r.inicial ?? 0, r.final)),
+  })
+
+  return [mainTable, new Paragraph({ text: '' }), miniTable, new Paragraph({ text: '' })]
+}
+
 export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[], emMilhares = false): Promise<void> {
   const fmt = (v: number) => fmtMoeda(emMilhares ? v / 1000 : v, emMilhares ? 0 : 2)
   const pageHeader = await buildPageHeader(params)
@@ -390,6 +755,18 @@ export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[
     children.push(new Paragraph({ children: [new TextRun({ text: tituloNota(nota), bold: true, size: 24, font: 'Arial' })] }))
     children.push(new Paragraph({ text: '' }))
 
+    if (nota.tipo === 'investimento' && nota.invest) {
+      for (const sub of nota.invest.subnotas) children.push(...subnotaInvestToDocx(sub, fmt))
+      children.push(new Paragraph({ text: '' }))
+      continue
+    }
+
+    if (nota.tipo === 'patrimonio_liquido' && nota.pl) {
+      for (const sub of nota.pl.subnotas) children.push(...subnotaPlToDocx(sub, fmt))
+      children.push(new Paragraph({ text: '' }))
+      continue
+    }
+
     const temTextoAntes = !!nota.textoAntes && nota.textoAntes !== '<p></p>'
     if (temTextoAntes) {
       children.push(...htmlToDocxBlocks(nota.textoAntes))
@@ -397,13 +774,18 @@ export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[
     }
 
     if (nota.tipo === 'quadro') {
-      const multiQuadro = nota.quadros.length > 1
-      for (const quadro of nota.quadros) {
-        children.push(...quadroToDocx(quadro, params, multiQuadro, fmt))
-      }
-      if (deveExibirResumo(nota.quadros)) {
-        children.push(resumoToDocx(nota.quadros, params, fmt))
-        children.push(new Paragraph({ text: '' }))
+      const modoAgr = modoAgrupamentoEfetivo(nota)
+      if (modoAgr) {
+        children.push(...quadroAgrupadoToDocx(montarQuadroAgrupado(nota.quadros, modoAgr), params, fmt))
+      } else {
+        const multiQuadro = nota.quadros.length > 1
+        for (const quadro of nota.quadros) {
+          children.push(...quadroToDocx(quadro, params, multiQuadro, fmt))
+        }
+        if (deveExibirResumo(nota.quadros)) {
+          children.push(resumoToDocx(nota.quadros, params, fmt))
+          children.push(new Paragraph({ text: '' }))
+        }
       }
     }
 

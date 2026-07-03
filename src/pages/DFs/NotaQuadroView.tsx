@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fmtMoeda, isAtivoSg, periodoLabel, type NotaQuadro, type NotaWrapper } from '../../lib/dfUtils'
+import { fmtMoeda, isAtivoSg, periodoLabel, descComSinal, type NotaQuadro, type NotaWrapper } from '../../lib/dfUtils'
 import { type DFParams } from '../../lib/dfData'
 import NotaItemDetalheModal from './NotaItemDetalheModal'
 import NotaWrapperDetalheModal from './NotaWrapperDetalheModal'
@@ -60,15 +60,34 @@ export default function NotaQuadroView({ quadro, params, wrappers = [] }: NotaQu
           </thead>
         )}
         <tbody>
-          {quadro.linhas.map(linha => {
-            const rowKey = linha.isWrapper ? `w${linha.idNotaWrapper}` : `i${linha.idClassNotaExplicativa}`
+          {quadro.linhas.map((linha, idx) => {
+            if (linha.isBlank) {
+              return <tr key={`b${idx}`}><td className={CELL_H} colSpan={hasDual ? 4 : 2}></td></tr>
+            }
+            if (linha.isCalculado) {
+              return (
+                <tr key={`c${linha.idNotaCampo}`} className="border-b border-gray-100">
+                  <td className={`py-1.5 pl-3 font-semibold text-gray-800 ${CELL_H}`}>{linha.desc_ne}</td>
+                  {hasDual && (
+                    <>
+                      <td className={`py-1.5 text-right font-mono font-semibold text-gray-800 ${CELL_H}`}>{fmtMoeda(linha.saldoInicial ?? 0)}</td>
+                      <td className={SPACER_W}></td>
+                    </>
+                  )}
+                  <td className={`py-1.5 text-right font-mono font-semibold text-gray-800 ${CELL_H}`}>{fmtMoeda(linha.saldoFinal)}</td>
+                </tr>
+              )
+            }
+            const rowKey = linha.isWrapper ? `w${linha.idNotaWrapper}`
+              : linha.idClassBpDre != null ? `b${linha.idClassBpDre}`
+              : `i${linha.idClassNotaExplicativa}`
             return (
-              <tr key={rowKey} className="border-b border-gray-50">
-                <td className={`py-1.5 text-gray-700 pl-3 ${CELL_H}`}>{linha.desc_ne}</td>
+              <tr key={`${rowKey}-${idx}`} className="border-b border-gray-50">
+                <td className={`py-1.5 text-gray-700 pl-3 ${CELL_H}`}>{descComSinal(linha)}</td>
                 {hasDual && (
                   <>
                     <td className={`py-1.5 text-right font-mono ${CELL_H}`}>
-                      {params.periodo1 && !linha.isWrapper ? (
+                      {params.periodo1 && linha.idClassNotaExplicativa != null ? (
                         <button
                           className="text-gray-700 hover:text-blue-700 hover:underline"
                           onClick={() => setDetalhe({
@@ -94,7 +113,7 @@ export default function NotaQuadroView({ quadro, params, wrappers = [] }: NotaQu
                   </>
                 )}
                 <td className={`py-1.5 text-right font-mono ${CELL_H}`}>
-                  {!linha.isWrapper ? (
+                  {linha.idClassNotaExplicativa != null ? (
                     <button
                       className="text-gray-700 hover:text-blue-700 hover:underline"
                       onClick={() => setDetalhe({
@@ -120,24 +139,26 @@ export default function NotaQuadroView({ quadro, params, wrappers = [] }: NotaQu
             )
           })}
         </tbody>
-        <tfoot>
-          <tr className="border-t border-gray-200 bg-gray-50">
-            <td className={`py-1.5 pl-3 text-xs font-semibold text-gray-500 ${CELL_H}`}>
-              Subtotal {quadro.subgrupo.sigla_subgrupo}
-            </td>
-            {hasDual && (
-              <>
-                <td className={`py-1.5 text-right font-mono font-semibold text-gray-700 text-sm ${CELL_H}`}>
-                  {fmtMoeda(quadro.subtotalInicial ?? 0)}
-                </td>
-                <td className={SPACER_W}></td>
-              </>
-            )}
-            <td className={`py-1.5 text-right font-mono font-semibold text-gray-700 text-sm ${CELL_H}`}>
-              {fmtMoeda(quadro.subtotalFinal)}
-            </td>
-          </tr>
-        </tfoot>
+        {!quadro.ocultarSubtotal && (
+          <tfoot>
+            <tr className="border-t border-gray-200 bg-gray-50">
+              <td className={`py-1.5 pl-3 text-xs font-semibold text-gray-500 ${CELL_H}`}>
+                Subtotal {quadro.subgrupo.sigla_subgrupo}
+              </td>
+              {hasDual && (
+                <>
+                  <td className={`py-1.5 text-right font-mono font-semibold text-gray-700 text-sm ${CELL_H}`}>
+                    {fmtMoeda(quadro.subtotalInicial ?? 0)}
+                  </td>
+                  <td className={SPACER_W}></td>
+                </>
+              )}
+              <td className={`py-1.5 text-right font-mono font-semibold text-gray-700 text-sm ${CELL_H}`}>
+                {fmtMoeda(quadro.subtotalFinal)}
+              </td>
+            </tr>
+          </tfoot>
+        )}
       </table>
 
       {detalhe && (

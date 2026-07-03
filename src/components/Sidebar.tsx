@@ -12,7 +12,6 @@ import {
   Scale,
   LayoutDashboard,
   TrendingUp,
-  StickyNote
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useActivePlan } from '../contexts/ActivePlanContext'
@@ -79,9 +78,8 @@ export default function Sidebar(): JSX.Element {
           end
         />
 
-        <SectionLabel label="DFs" />
-        <NavItem to="/dfs/demonstracoes" icon={<TrendingUp size={16} />} label="Demonstrações" end />
-        <NavItem to="/dfs/notas-explicativas" icon={<StickyNote size={16} />} label="Notas Explicativas" end />
+        <SectionLabel label="Relatórios" />
+        <NavItem to="/dfs" icon={<TrendingUp size={16} />} label="Relatórios" />
 
         <SectionLabel label="Auxiliar" />
         <NavItem to="/vigencias" icon={<Calendar size={16} />} label="Vigências" end />

@@ -1,15 +1,19 @@
 import { useState } from 'react'
 import { X, Printer } from 'lucide-react'
-import { type DFParams } from '../../lib/dfData'
+import { type DFParams, type BalanceteItem } from '../../lib/dfData'
 import { gerarNotasPdf, gerarNotasDocx, type NotaParaImpressao } from '../../lib/gerarNotasExport'
+import { buildNotaInvestExport } from '../../lib/notasInvestData'
+import { buildNotaPlExport } from '../../lib/notasPlData'
 
 interface ImprimirNotasModalProps {
   params: DFParams
   notas: NotaParaImpressao[]
+  bItemsInicial: BalanceteItem[]
+  bItemsFinal: BalanceteItem[]
   onClose: () => void
 }
 
-export default function ImprimirNotasModal({ params, notas, onClose }: ImprimirNotasModalProps) {
+export default function ImprimirNotasModal({ params, notas, bItemsInicial, bItemsFinal, onClose }: ImprimirNotasModalProps) {
   const [selecionados, setSelecionados] = useState<Set<number>>(new Set(notas.map(n => n.id)))
   const [formato, setFormato] = useState<'pdf' | 'docx'>('docx')
   const [emMilhares, setEmMilhares] = useState(true)
@@ -31,8 +35,26 @@ export default function ImprimirNotasModal({ params, notas, onClose }: ImprimirN
         .filter(n => selecionados.has(n.id))
         .sort((a, b) => (a.numeroNota ?? Infinity) - (b.numeroNota ?? Infinity))
 
-      if (formato === 'pdf') await gerarNotasPdf(params, escolhidas, emMilhares)
-      else await gerarNotasDocx(params, escolhidas, emMilhares)
+      // enriquece notas de investimento com os dados calculados (cross-empresa)
+      const enriquecidas = await Promise.all(escolhidas.map(async n => {
+        if (n.tipo === 'investimento' && params.periodo1) {
+          const invest = await buildNotaInvestExport(
+            n.id, n.numeroNota,
+            { ano: params.periodo1.ano, mes: params.periodo1.mes },
+            { ano: params.periodo2.ano, mes: params.periodo2.mes },
+            bItemsInicial, bItemsFinal,
+          )
+          return { ...n, invest }
+        }
+        if (n.tipo === 'patrimonio_liquido') {
+          const pl = await buildNotaPlExport(n.id, n.numeroNota, params.periodo2.planoContasId, bItemsFinal)
+          return { ...n, pl }
+        }
+        return n
+      }))
+
+      if (formato === 'pdf') await gerarNotasPdf(params, enriquecidas, emMilhares)
+      else await gerarNotasDocx(params, enriquecidas, emMilhares)
       onClose()
     } finally {
       setGerando(false)

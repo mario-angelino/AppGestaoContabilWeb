@@ -298,9 +298,14 @@ export function calcularDF(
 // ── Notas explicativas ──────────────────────────────────────────────────────
 
 export interface NotaQuadroLinha {
-  idClassNotaExplicativa?: number  // undefined para linhas de wrapper
+  idClassNotaExplicativa?: number  // undefined para linhas de wrapper/calculado/branco
+  idClassBpDre?: number            // definido para linhas de class_bp_dre (quadro livre)
   idNotaWrapper?: number           // definido para linhas de wrapper
+  idNotaCampo?: number             // definido para linhas de campo calculado
   isWrapper?: boolean
+  isCalculado?: boolean            // linha de campo calculado (negrito)
+  isBlank?: boolean                // linha em branco (separador visual)
+  sinalPrefixo?: 1 | -1            // (+)/(−) na frente da conta (quando fl_mostrar_sinais)
   desc_ne: string
   saldoFinal: number
   saldoInicial?: number
@@ -311,6 +316,136 @@ export interface NotaQuadro {
   linhas: NotaQuadroLinha[]
   subtotalFinal: number
   subtotalInicial?: number
+  ocultarSubtotal?: boolean // true quando há campo calculado (o fechamento fica no campo)
+}
+
+/** Descrição da linha com o prefixo de sinal "(+) "/"(−) " quando aplicável. */
+export function descComSinal(l: NotaQuadroLinha): string {
+  const p = l.sinalPrefixo === 1 ? '(+) ' : l.sinalPrefixo === -1 ? '(−) ' : ''
+  return p + l.desc_ne
+}
+
+// ── Campos calculados da nota (linha negrito = soma de operandos com sinal) ──
+
+export interface NotaCampoOperando {
+  idClassNotaExplicativa?: number | null // operando = linha class_ne da nota
+  idClassBpDre?: number | null           // operando = linha class_bp_dre (quadro livre)
+  idNotaCampoRef?: number | null         // operando = outro campo calculado
+  flResultadoExercicio?: boolean         // operando = resultado do exercício (total da DRE)
+  sinal: 1 | -1
+}
+
+export interface NotaCampo {
+  id: number
+  descricao: string
+  ordem: number | null
+  flLinhaBrancoDepois: boolean
+  operandos: NotaCampoOperando[]
+}
+
+/**
+ * Injeta os campos calculados nas linhas de um quadro. Cada campo é resolvido quando
+ * todos os seus operandos estão disponíveis **neste quadro** (linha class_ne presente
+ * ou campo referenciado já injetado) e é inserido **após seu último operando** — mesma
+ * regra de `injetarCamposCalculados` das DFs. `flLinhaBrancoDepois` insere uma linha
+ * em branco logo após. Campos cujos operandos não pertencem a este quadro são ignorados.
+ */
+function injetarCamposNota(
+  linhas: NotaQuadroLinha[],
+  campos: NotaCampo[],
+  hasInicial: boolean,
+  resultadoDreFinal: number,
+  resultadoDreInicial: number,
+): { linhas: NotaQuadroLinha[]; ocultarSubtotal: boolean } {
+  if (campos.length === 0) return { linhas, ocultarSubtotal: false }
+
+  const baseByNe = new Map<number, NotaQuadroLinha>()
+  const baseByBp = new Map<number, NotaQuadroLinha>()
+  for (const l of linhas) {
+    if (l.idClassNotaExplicativa != null) baseByNe.set(l.idClassNotaExplicativa, l)
+    if (l.idClassBpDre != null) baseByBp.set(l.idClassBpDre, l)
+  }
+
+  const ordenados = [...campos].sort((a, b) => {
+    if (a.ordem != null && b.ordem != null) return a.ordem - b.ordem
+    if (a.ordem != null) return -1
+    if (b.ordem != null) return 1
+    return a.id - b.id
+  })
+
+  const result = [...linhas]
+  const placed = new Map<number, { saldoFinal: number; saldoInicial: number }>()
+  const done = new Set<number>()
+
+  let progress = true
+  while (progress) {
+    progress = false
+    for (const campo of ordenados) {
+      if (done.has(campo.id)) continue
+      if (campo.operandos.length === 0) continue
+
+      // resolvível neste quadro? todo operando class_ne presente e todo ref já injetado
+      // (operando de resultado do exercício é sempre resolvível — vem da DRE)
+      let ok = true
+      for (const op of campo.operandos) {
+        if (op.flResultadoExercicio) continue
+        if (op.idClassNotaExplicativa != null) {
+          if (!baseByNe.has(op.idClassNotaExplicativa)) { ok = false; break }
+        } else if (op.idClassBpDre != null) {
+          if (!baseByBp.has(op.idClassBpDre)) { ok = false; break }
+        } else if (op.idNotaCampoRef != null) {
+          if (!placed.has(op.idNotaCampoRef)) { ok = false; break }
+        }
+      }
+      if (!ok) continue
+
+      let sf = 0, si = 0
+      for (const op of campo.operandos) {
+        let vF = 0, vI = 0
+        if (op.flResultadoExercicio) {
+          vF = resultadoDreFinal; vI = resultadoDreInicial
+        } else if (op.idClassNotaExplicativa != null) {
+          const bl = baseByNe.get(op.idClassNotaExplicativa)!
+          vF = bl.saldoFinal; vI = bl.saldoInicial ?? 0
+        } else if (op.idClassBpDre != null) {
+          const bl = baseByBp.get(op.idClassBpDre)!
+          vF = bl.saldoFinal; vI = bl.saldoInicial ?? 0
+        } else if (op.idNotaCampoRef != null) {
+          const pv = placed.get(op.idNotaCampoRef)!
+          vF = pv.saldoFinal; vI = pv.saldoInicial
+        }
+        sf += vF * op.sinal; si += vI * op.sinal
+      }
+      placed.set(campo.id, { saldoFinal: sf, saldoInicial: si })
+      done.add(campo.id)
+      progress = true
+
+      // posição: após o último operando presente em `result`. Se o campo não tem
+      // nenhum operando-linha (ex.: só resultado do exercício), vai para o topo (-1).
+      let insertAfter = -1
+      for (let i = 0; i < result.length; i++) {
+        const l = result[i]
+        if (l.idClassNotaExplicativa != null && campo.operandos.some(op => op.idClassNotaExplicativa === l.idClassNotaExplicativa)) insertAfter = i
+        if (l.idClassBpDre != null && campo.operandos.some(op => op.idClassBpDre === l.idClassBpDre)) insertAfter = i
+        if (l.isCalculado && l.idNotaCampo != null && campo.operandos.some(op => op.idNotaCampoRef === l.idNotaCampo)) insertAfter = i
+      }
+
+      const calcLine: NotaQuadroLinha = {
+        idNotaCampo: campo.id,
+        isCalculado: true,
+        desc_ne: campo.descricao,
+        saldoFinal: sf,
+        ...(hasInicial ? { saldoInicial: si } : {}),
+      }
+      const toInsert: NotaQuadroLinha[] = [calcLine]
+      if (campo.flLinhaBrancoDepois) {
+        toInsert.push({ isBlank: true, desc_ne: '', saldoFinal: 0, ...(hasInicial ? { saldoInicial: 0 } : {}) })
+      }
+      result.splice(insertAfter + 1, 0, ...toInsert)
+    }
+  }
+
+  return { linhas: result, ocultarSubtotal: done.size > 0 }
 }
 
 function somarPorSubgrupoNota(
@@ -349,7 +484,11 @@ export function computeNotaQuadros(
   bItemsInicial?: { conta: string; saldo_atual: number }[],
   allowedSubgrupoIds?: Set<number>,
   wrappers?: NotaWrapper[],
-  allowedBpDreId?: number
+  allowedBpDreId?: number,
+  campos?: NotaCampo[],
+  mostrarSinais?: boolean,
+  resultadoDreFinal = 0,
+  resultadoDreInicial = 0
 ): NotaQuadro[] {
   const idsSet = new Set(classNotaExplicativaIds)
   const saldoFinalMap = somarPorSubgrupoNota(idsSet, planoItensFinal, bItemsFinal, allowedBpDreId)
@@ -437,5 +576,313 @@ export function computeNotaQuadros(
   }
 
   quadros.sort((a, b) => a.subgrupo.sigla_subgrupo.localeCompare(b.subgrupo.sigla_subgrupo))
+
+  if (campos && campos.length > 0) {
+    for (const q of quadros) {
+      const { linhas, ocultarSubtotal } = injetarCamposNota(q.linhas, campos, hasInicial, resultadoDreFinal, resultadoDreInicial)
+      q.linhas = linhas
+      q.ocultarSubtotal = ocultarSubtotal
+    }
+    if (mostrarSinais) aplicarSinaisContribuicao(quadros, campos)
+  }
+
   return quadros
+}
+
+/**
+ * Prefixa (+)/(−) e converte cada linha-operando para a **contribuição** (valor × sinal do
+ * operando) no primeiro campo que a referencia. Vale para operandos class_ne e class_bp_dre.
+ * Chamado **após** a injeção dos campos (cujo valor já foi computado a partir do bruto).
+ */
+function aplicarSinaisContribuicao(quadros: NotaQuadro[], campos: NotaCampo[]): void {
+  const sinalNe = new Map<number, 1 | -1>()
+  const sinalBp = new Map<number, 1 | -1>()
+  for (const campo of campos) {
+    for (const op of campo.operandos) {
+      if (op.idClassNotaExplicativa != null && !sinalNe.has(op.idClassNotaExplicativa)) sinalNe.set(op.idClassNotaExplicativa, op.sinal)
+      if (op.idClassBpDre != null && !sinalBp.has(op.idClassBpDre)) sinalBp.set(op.idClassBpDre, op.sinal)
+    }
+  }
+  for (const q of quadros) {
+    for (const l of q.linhas) {
+      if (l.isCalculado || l.isBlank) continue
+      const os = l.idClassNotaExplicativa != null ? sinalNe.get(l.idClassNotaExplicativa)
+        : l.idClassBpDre != null ? sinalBp.get(l.idClassBpDre) : undefined
+      if (os == null) continue
+      l.saldoFinal = os * l.saldoFinal
+      if (l.saldoInicial != null) l.saldoInicial = os * l.saldoInicial
+      const rep = l.saldoFinal !== 0 ? l.saldoFinal : (l.saldoInicial ?? 0)
+      // sinal = sinal da contribuição (soma/subtrai do total). Quando a contribuição é
+      // exatamente 0, o valor não revela a direção — usamos o sinal do operando: itens
+      // "adicionados de volta" (operando −, ex.: despesa negativa readicionada) exibem (+).
+      l.sinalPrefixo = rep > 0 ? 1 : rep < 0 ? -1 : (os === 1 ? -1 : 1)
+    }
+  }
+}
+
+/** Linha selecionada de um quadro livre, na ordem definida pelo usuário. */
+export interface LinhaLivre {
+  tipo: 'bpdre' | 'ne'
+  id: number // id_class_bp_dre (bpdre) ou id_class_nota_explicativa (ne)
+}
+
+/**
+ * Quadro **livre** (nota `tipo='quadro'` sem `class_bp_dre`): uma lista plana **ordenada**
+ * (`linhasLivre`) onde cada linha é uma **class_bp_dre** ou uma **class_ne**, com valor =
+ * Σ saldo das contas daquele item. Sem agrupamento por subgrupo. Suporta campos calculados
+ * (inclusive operando "resultado do exercício") e a exibição de sinais. Base da nota de
+ * EBITDA. A ordem é exatamente a de `linhasLivre` (campos calculados são injetados após ela).
+ * Retorna `[]` se não houver nenhuma linha.
+ */
+export function computeQuadroLivre(
+  linhasLivre: LinhaLivre[],
+  planoItensFinal: PlanoItem[],
+  bItemsFinal: { conta: string; saldo_atual: number }[],
+  planoItensInicial?: PlanoItem[],
+  bItemsInicial?: { conta: string; saldo_atual: number }[],
+  campos: NotaCampo[] = [],
+  mostrarSinais = false,
+  resultadoDreFinal = 0,
+  resultadoDreInicial = 0,
+  nomesNe?: Map<number, string>,
+  nomesBp?: Map<number, string>,
+): NotaQuadro[] {
+  const hasInicial = !!(planoItensInicial && bItemsInicial)
+  const bMapF = new Map(bItemsFinal.map(b => [b.conta, b.saldo_atual]))
+  const bMapI = new Map((bItemsInicial ?? []).map(b => [b.conta, b.saldo_atual]))
+
+  // dedup defensivo: uma linha por (tipo,id), preservando a ordem
+  const vistos = new Set<string>()
+  const linhasUnicas: LinhaLivre[] = []
+  for (const l of linhasLivre) {
+    const k = `${l.tipo}:${l.id}`
+    if (vistos.has(k)) continue
+    vistos.add(k)
+    linhasUnicas.push(l)
+  }
+
+  const linhas: NotaQuadroLinha[] = []
+
+  for (const ll of linhasUnicas) {
+    let desc = ''
+    let sf = 0, si = 0
+    const bater = (pi: PlanoItem) => ll.tipo === 'bpdre' ? pi.id_class_bp_dre === ll.id : pi.id_class_nota_explicativa === ll.id
+    const descDe = (pi: PlanoItem) => ll.tipo === 'bpdre' ? (pi.class_bp_dre?.desc_bp_dre ?? '') : (pi.class_nota_explicativa?.desc_ne ?? '')
+    for (const pi of planoItensFinal) {
+      if (!bater(pi)) continue
+      if (!desc) desc = descDe(pi)
+      sf += bMapF.get(pi.conta) ?? 0
+    }
+    if (hasInicial) for (const pi of planoItensInicial!) {
+      if (!bater(pi)) continue
+      if (!desc) desc = descDe(pi)
+      si += bMapI.get(pi.conta) ?? 0
+    }
+    // fallback do nome: linha sem conta classificada no plano ainda deve exibir o rótulo
+    if (!desc) desc = (ll.tipo === 'bpdre' ? nomesBp?.get(ll.id) : nomesNe?.get(ll.id)) ?? ''
+    linhas.push(ll.tipo === 'bpdre'
+      ? { idClassBpDre: ll.id, desc_ne: desc, saldoFinal: sf, ...(hasInicial ? { saldoInicial: si } : {}) }
+      : { idClassNotaExplicativa: ll.id, desc_ne: desc, saldoFinal: sf, ...(hasInicial ? { saldoInicial: si } : {}) })
+  }
+
+  const subgrupo: SubgrupoVal = { id: -777, sigla_subgrupo: 'LIVRE', desc_subgrupo: null }
+  const subtotalFinal = linhas.reduce((a, l) => a + l.saldoFinal, 0)
+  const subtotalInicial = hasInicial ? linhas.reduce((a, l) => a + (l.saldoInicial ?? 0), 0) : undefined
+  const quadro: NotaQuadro = { subgrupo, linhas, subtotalFinal, subtotalInicial }
+
+  if (campos.length > 0) {
+    const { linhas: novas, ocultarSubtotal } = injetarCamposNota(quadro.linhas, campos, hasInicial, resultadoDreFinal, resultadoDreInicial)
+    quadro.linhas = novas
+    quadro.ocultarSubtotal = ocultarSubtotal
+    if (mostrarSinais) aplicarSinaisContribuicao([quadro], campos)
+  }
+
+  return quadro.linhas.length > 0 ? [quadro] : []
+}
+
+/**
+ * Soma o saldo_atual do balancete para todas as contas do plano onde:
+ *   - id_class_bp_dre === bpDreId
+ *   - id_class_nota_explicativa está em neItemIds
+ *   - id_class_subgrupo === sgId (quando fornecido — usado em itens de BP para isolar o grupo)
+ *
+ * Para itens de DRE, omitir sgId para somar todas as contas do bp_dre independente do subgrupo.
+ */
+export function calcSaldoNE(
+  bpDreId: number,
+  neItemIds: number[],
+  planoItens: PlanoItem[],
+  bItems: { conta: string; saldo_atual: number }[],
+  sgId?: number,
+): number {
+  const bMap = new Map(bItems.map(b => [b.conta, b.saldo_atual]))
+  const neSet = new Set(neItemIds)
+  let total = 0
+  for (const pi of planoItens) {
+    if (pi.id_class_bp_dre !== bpDreId) continue
+    if (sgId !== undefined && pi.id_class_subgrupo !== sgId) continue
+    if (pi.id_class_nota_explicativa == null || !neSet.has(pi.id_class_nota_explicativa)) continue
+    total += bMap.get(pi.conta) ?? 0
+  }
+  return total
+}
+
+// ── Agrupamento de quadro (circulante + não circulante do mesmo lado) ────────
+
+function isCirculanteSg(sg: SubgrupoVal): boolean {
+  const s = sg.sigla_subgrupo.toUpperCase()
+  return s === 'AC' || s === 'PC'
+}
+function isNaoCirculanteSg(sg: SubgrupoVal): boolean {
+  const s = sg.sigla_subgrupo.toUpperCase()
+  return s === 'ANC' || s === 'PNC'
+}
+
+export type ModoAgrupamento = 'nenhum' | 'cnc' | 'ap'
+
+/** C/NC: todos os subgrupos do mesmo lado (AC/ANC ou PC/PNC) e com saldo no circulante e no não circulante. */
+export function podeAgruparCNC(quadros: NotaQuadro[]): boolean {
+  if (quadros.length < 2) return false
+  const siglas = quadros.map(q => q.subgrupo.sigla_subgrupo.toUpperCase())
+  const todosAtivo = siglas.every(s => s === 'AC' || s === 'ANC')
+  const todosPassivo = siglas.every(s => s === 'PC' || s === 'PNC')
+  if (!todosAtivo && !todosPassivo) return false
+  const temCirc = quadros.some(q => isCirculanteSg(q.subgrupo))
+  const temNaoCirc = quadros.some(q => isNaoCirculanteSg(q.subgrupo))
+  return temCirc && temNaoCirc
+}
+
+/** A/P: o quadro tem valores tanto no ativo (AC/ANC) quanto no passivo (PC/PNC). */
+export function podeAgruparAP(quadros: NotaQuadro[]): boolean {
+  if (quadros.length < 2) return false
+  const siglas = quadros.map(q => q.subgrupo.sigla_subgrupo.toUpperCase())
+  const temAtivo = siglas.some(s => s === 'AC' || s === 'ANC')
+  const temPassivo = siglas.some(s => s === 'PC' || s === 'PNC')
+  return temAtivo && temPassivo
+}
+
+export interface QuadroAgrupadoRodape {
+  label: string
+  inicial?: number
+  final: number
+  isTotal?: boolean // linha de fechamento (Total no C/NC, Líquido no A/P)
+}
+
+export interface QuadroAgrupadoRender {
+  linhas: NotaQuadroLinha[] // uma por class_ne/wrapper, valor = soma dos subgrupos
+  totalFinal: number
+  totalInicial?: number
+  rodape: QuadroAgrupadoRodape[]
+}
+
+/** Monta o quadro agrupado (mescla linhas + segrega o rodapé) para o modo escolhido. */
+export function montarQuadroAgrupado(quadros: NotaQuadro[], modo: 'cnc' | 'ap'): QuadroAgrupadoRender {
+  const hasInicial = quadros.some(q => q.subtotalInicial != null)
+  const map = new Map<string, NotaQuadroLinha>()
+  const ordem: string[] = []
+  for (const q of quadros) {
+    for (const l of q.linhas) {
+      if (l.isBlank || l.isCalculado) continue // campos calculados/brancos não entram no agrupamento
+      const key = l.isWrapper ? `w-${l.idNotaWrapper}` : `n-${l.idClassNotaExplicativa}`
+      const ex = map.get(key)
+      if (ex) {
+        ex.saldoFinal += l.saldoFinal
+        if (hasInicial) ex.saldoInicial = (ex.saldoInicial ?? 0) + (l.saldoInicial ?? 0)
+      } else {
+        map.set(key, { ...l, saldoInicial: hasInicial ? (l.saldoInicial ?? 0) : undefined })
+        ordem.push(key)
+      }
+    }
+  }
+  const linhas = ordem.map(k => map.get(k)!)
+  const totalFinal = linhas.reduce((a, l) => a + l.saldoFinal, 0)
+  const totalInicial = hasInicial ? linhas.reduce((a, l) => a + (l.saldoInicial ?? 0), 0) : undefined
+
+  if (modo === 'cnc') {
+    let cF = 0, cI = 0, ncF = 0, ncI = 0
+    for (const q of quadros) {
+      if (isNaoCirculanteSg(q.subgrupo)) { ncF += q.subtotalFinal; ncI += q.subtotalInicial ?? 0 }
+      else { cF += q.subtotalFinal; cI += q.subtotalInicial ?? 0 }
+    }
+    return {
+      linhas, totalFinal, totalInicial,
+      rodape: [
+        { label: 'No circulante', inicial: hasInicial ? cI : undefined, final: cF },
+        { label: 'No não circulante', inicial: hasInicial ? ncI : undefined, final: ncF },
+        { label: 'Total', inicial: hasInicial ? cI + ncI : undefined, final: cF + ncF, isTotal: true },
+      ],
+    }
+  }
+  // modo === 'ap'
+  let aF = 0, aI = 0, pF = 0, pI = 0
+  for (const q of quadros) {
+    if (isAtivoSg(q.subgrupo)) { aF += q.subtotalFinal; aI += q.subtotalInicial ?? 0 }
+    else { pF += q.subtotalFinal; pI += q.subtotalInicial ?? 0 }
+  }
+  return {
+    linhas, totalFinal, totalInicial,
+    rodape: [
+      { label: 'No ativo', inicial: hasInicial ? aI : undefined, final: aF },
+      { label: 'No passivo', inicial: hasInicial ? pI : undefined, final: pF },
+      { label: 'Líquido', inicial: hasInicial ? aI - pI : undefined, final: aF - pF, isTotal: true },
+    ],
+  }
+}
+
+// ── Nota explicativa de investimentos ───────────────────────────────────────
+
+/**
+ * Saldo do investimento na investidora = Σ saldo_atual das contas marcadas como
+ * ATIVO menos Σ das marcadas como PASSIVO, lido do balancete da investidora.
+ * Usado para os Saldos inicial/final da sub-nota "Movimentação dos investimentos".
+ */
+export function calcSaldoInvestimento(
+  contas: { conta: string; lado: 'ATIVO' | 'PASSIVO' }[],
+  bItems: { conta: string; saldo_atual: number }[],
+): number {
+  const bMap = new Map(bItems.map(b => [b.conta, b.saldo_atual]))
+  let total = 0
+  for (const c of contas) {
+    const v = bMap.get(c.conta) ?? 0
+    total += c.lado === 'ATIVO' ? v : -v
+  }
+  return total
+}
+
+export interface TotaisInvestida {
+  ativo: number          // total do ativo (AC + ANC)
+  passivo: number        // passivo exigível (PC + PNC)
+  pl: number             // PL + resultado do exercício (PL inclui o resultado)
+  receitaLiquida: number // valor do campo calculado de Receita Líquida (0 se não configurado)
+  resultado: number      // resultado do exercício (DRE)
+}
+
+/**
+ * Extrai os totais da fotografia de uma investida a partir do seu `CalcDFResult`
+ * (gerado por `calcularDF` sobre o balancete da própria investida).
+ *
+ * `idClassBpDreReceitaLiquida` é o id da `class_bp_dre` "Receita operacional líquida";
+ * seu valor aparece como uma linha real da DRE em `gruposResultado[0].itens`
+ * (id positivo = id da própria class_bp_dre).
+ */
+export function extrairTotaisInvestida(
+  calc: CalcDFResult,
+  idClassBpDreReceitaLiquida: number | null,
+): TotaisInvestida {
+  let passivo = 0
+  let pl = 0
+  for (const g of calc.gruposBP) {
+    if (isAtivoSg(g.subgrupo)) continue
+    if (isPLSg(g.subgrupo)) { pl += g.subtotal; continue }
+    passivo += g.subtotal // PC + PNC (tudo que não é ativo nem PL)
+  }
+  pl += calc.totalResultado // PL inclui o resultado do exercício da investida
+
+  let receitaLiquida = 0
+  if (idClassBpDreReceitaLiquida != null) {
+    const linha = calc.gruposResultado[0]?.itens.find(i => i.id === idClassBpDreReceitaLiquida)
+    receitaLiquida = linha?.saldo ?? 0
+  }
+
+  return { ativo: calc.totalAtivo, passivo, pl, receitaLiquida, resultado: calc.totalResultado }
 }

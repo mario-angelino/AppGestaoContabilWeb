@@ -408,10 +408,173 @@ export type Database = {
         }
         Relationships: []
       }
+      nota_bpdre_item: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_class_bp_dre: number
+          id_nota_explicativa_bp_dre: number
+          ordem: number | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_class_bp_dre: number
+          id_nota_explicativa_bp_dre: number
+          ordem?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_class_bp_dre?: number
+          id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_bpdre_item_id_class_bp_dre_fkey"
+            columns: ["id_class_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "class_bp_dre"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_bpdre_item_id_class_bp_dre_fkey"
+            columns: ["id_class_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["bp_dre_id"]
+          },
+          {
+            foreignKeyName: "nota_bpdre_item_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_campo: {
+        Row: {
+          created_at: string | null
+          descricao: string
+          fl_linha_branco_depois: boolean
+          id: number
+          id_nota_explicativa_bp_dre: number
+          ordem: number | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          descricao: string
+          fl_linha_branco_depois?: boolean
+          id?: number
+          id_nota_explicativa_bp_dre: number
+          ordem?: number | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          descricao?: string
+          fl_linha_branco_depois?: boolean
+          id?: number
+          id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_campo_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_campo_operando: {
+        Row: {
+          created_at: string | null
+          fl_resultado_exercicio: boolean
+          id: number
+          id_class_bp_dre: number | null
+          id_class_nota_explicativa: number | null
+          id_nota_campo: number
+          id_nota_campo_ref: number | null
+          sinal: number
+        }
+        Insert: {
+          created_at?: string | null
+          fl_resultado_exercicio?: boolean
+          id?: number
+          id_class_bp_dre?: number | null
+          id_class_nota_explicativa?: number | null
+          id_nota_campo: number
+          id_nota_campo_ref?: number | null
+          sinal?: number
+        }
+        Update: {
+          created_at?: string | null
+          fl_resultado_exercicio?: boolean
+          id?: number
+          id_class_bp_dre?: number | null
+          id_class_nota_explicativa?: number | null
+          id_nota_campo?: number
+          id_nota_campo_ref?: number | null
+          sinal?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_campo_operando_id_class_bp_dre_fkey"
+            columns: ["id_class_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "class_bp_dre"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_campo_operando_id_class_bp_dre_fkey"
+            columns: ["id_class_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["bp_dre_id"]
+          },
+          {
+            foreignKeyName: "nota_campo_operando_id_class_nota_explicativa_fkey"
+            columns: ["id_class_nota_explicativa"]
+            isOneToOne: false
+            referencedRelation: "class_nota_explicativa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_campo_operando_id_class_nota_explicativa_fkey"
+            columns: ["id_class_nota_explicativa"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["nota_explicativa_id"]
+          },
+          {
+            foreignKeyName: "nota_campo_operando_id_nota_campo_fkey"
+            columns: ["id_nota_campo"]
+            isOneToOne: false
+            referencedRelation: "nota_campo"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_campo_operando_id_nota_campo_ref_fkey"
+            columns: ["id_nota_campo_ref"]
+            isOneToOne: false
+            referencedRelation: "nota_campo"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       nota_explicativa_bp_dre: {
         Row: {
           ano: number
           created_at: string | null
+          fl_agrupar: boolean
+          fl_agrupar_ap: boolean
+          fl_mostrar_sinais: boolean
           id: number
           id_class_bp_dre: number | null
           id_empresa: number
@@ -426,6 +589,9 @@ export type Database = {
         Insert: {
           ano: number
           created_at?: string | null
+          fl_agrupar?: boolean
+          fl_agrupar_ap?: boolean
+          fl_mostrar_sinais?: boolean
           id?: number
           id_class_bp_dre?: number | null
           id_empresa: number
@@ -440,6 +606,9 @@ export type Database = {
         Update: {
           ano?: number
           created_at?: string | null
+          fl_agrupar?: boolean
+          fl_agrupar_ap?: boolean
+          fl_mostrar_sinais?: boolean
           id?: number
           id_class_bp_dre?: number | null
           id_empresa?: number
@@ -502,18 +671,21 @@ export type Database = {
           id: number
           id_class_nota_explicativa: number
           id_nota_explicativa_bp_dre: number
+          ordem: number | null
         }
         Insert: {
           created_at?: string | null
           id?: number
           id_class_nota_explicativa: number
           id_nota_explicativa_bp_dre: number
+          ordem?: number | null
         }
         Update: {
           created_at?: string | null
           id?: number
           id_class_nota_explicativa?: number
           id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
         }
         Relationships: [
           {
@@ -571,6 +743,412 @@ export type Database = {
             columns: ["id_nota_wrapper"]
             isOneToOne: false
             referencedRelation: "nota_wrapper"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_config: {
+        Row: {
+          created_at: string | null
+          id_campo_receita_liquida: number | null
+          id_nota_explicativa_bp_dre: number
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id_campo_receita_liquida?: number | null
+          id_nota_explicativa_bp_dre: number
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id_campo_receita_liquida?: number | null
+          id_nota_explicativa_bp_dre?: number
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_config_id_campo_receita_liquida_fkey"
+            columns: ["id_campo_receita_liquida"]
+            isOneToOne: false
+            referencedRelation: "df_campo_calculado"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_invest_config_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: true
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_conta: {
+        Row: {
+          conta: string
+          created_at: string | null
+          id: number
+          id_nota_invest_investida: number
+          lado: string
+        }
+        Insert: {
+          conta: string
+          created_at?: string | null
+          id?: number
+          id_nota_invest_investida: number
+          lado: string
+        }
+        Update: {
+          conta?: string
+          created_at?: string | null
+          id?: number
+          id_nota_invest_investida?: number
+          lado?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_conta_id_nota_invest_investida_fkey"
+            columns: ["id_nota_invest_investida"]
+            isOneToOne: false
+            referencedRelation: "nota_invest_investida"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_investida: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_empresa_investida: number
+          id_nota_explicativa_bp_dre: number
+          ordem: number | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_empresa_investida: number
+          id_nota_explicativa_bp_dre: number
+          ordem?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_empresa_investida?: number
+          id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_investida_id_empresa_investida_fkey"
+            columns: ["id_empresa_investida"]
+            isOneToOne: false
+            referencedRelation: "empresa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_invest_investida_id_empresa_investida_fkey"
+            columns: ["id_empresa_investida"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_balancetes_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "nota_invest_investida_id_empresa_investida_fkey"
+            columns: ["id_empresa_investida"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "nota_invest_investida_id_empresa_investida_fkey"
+            columns: ["id_empresa_investida"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "nota_invest_investida_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_subnota: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_nota_explicativa_bp_dre: number
+          ordem: number | null
+          texto_antes: string | null
+          texto_depois: string | null
+          tipo: string
+          titulo: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_nota_explicativa_bp_dre: number
+          ordem?: number | null
+          texto_antes?: string | null
+          texto_depois?: string | null
+          tipo: string
+          titulo?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
+          texto_antes?: string | null
+          texto_depois?: string | null
+          tipo?: string
+          titulo?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_subnota_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_valor_mensal: {
+        Row: {
+          ano: number
+          created_at: string | null
+          id: number
+          id_nota_invest_investida: number
+          mes: number
+          tipo: string
+          updated_at: string | null
+          valor: number
+        }
+        Insert: {
+          ano: number
+          created_at?: string | null
+          id?: number
+          id_nota_invest_investida: number
+          mes: number
+          tipo: string
+          updated_at?: string | null
+          valor?: number
+        }
+        Update: {
+          ano?: number
+          created_at?: string | null
+          id?: number
+          id_nota_invest_investida?: number
+          mes?: number
+          tipo?: string
+          updated_at?: string | null
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_valor_mensal_id_nota_invest_investida_fkey"
+            columns: ["id_nota_invest_investida"]
+            isOneToOne: false
+            referencedRelation: "nota_invest_investida"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_wrapper: {
+        Row: {
+          created_at: string | null
+          descricao: string
+          id: number
+          id_nota_invest_subnota: number
+          ordem: number | null
+        }
+        Insert: {
+          created_at?: string | null
+          descricao: string
+          id?: number
+          id_nota_invest_subnota: number
+          ordem?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          descricao?: string
+          id?: number
+          id_nota_invest_subnota?: number
+          ordem?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_wrapper_id_nota_invest_subnota_fkey"
+            columns: ["id_nota_invest_subnota"]
+            isOneToOne: false
+            referencedRelation: "nota_invest_subnota"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_invest_wrapper_item: {
+        Row: {
+          id: number
+          id_nota_invest_investida: number
+          id_nota_invest_wrapper: number
+        }
+        Insert: {
+          id?: number
+          id_nota_invest_investida: number
+          id_nota_invest_wrapper: number
+        }
+        Update: {
+          id?: number
+          id_nota_invest_investida?: number
+          id_nota_invest_wrapper?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_invest_wrapper_item_id_nota_invest_investida_fkey"
+            columns: ["id_nota_invest_investida"]
+            isOneToOne: false
+            referencedRelation: "nota_invest_investida"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_invest_wrapper_item_id_nota_invest_wrapper_fkey"
+            columns: ["id_nota_invest_wrapper"]
+            isOneToOne: false
+            referencedRelation: "nota_invest_wrapper"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_pl_config: {
+        Row: {
+          created_at: string | null
+          id_class_ref_capital: number | null
+          id_nota_explicativa_bp_dre: number
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id_class_ref_capital?: number | null
+          id_nota_explicativa_bp_dre: number
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id_class_ref_capital?: number | null
+          id_nota_explicativa_bp_dre?: number
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_pl_config_id_class_ref_capital_fkey"
+            columns: ["id_class_ref_capital"]
+            isOneToOne: false
+            referencedRelation: "class_bp_dre"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_pl_config_id_class_ref_capital_fkey"
+            columns: ["id_class_ref_capital"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["bp_dre_id"]
+          },
+          {
+            foreignKeyName: "nota_pl_config_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: true
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_pl_linha: {
+        Row: {
+          conta: string
+          created_at: string | null
+          id: number
+          id_nota_explicativa_bp_dre: number
+          ordem: number | null
+          percentual: number
+          quotas: number
+          updated_at: string | null
+        }
+        Insert: {
+          conta: string
+          created_at?: string | null
+          id?: number
+          id_nota_explicativa_bp_dre: number
+          ordem?: number | null
+          percentual?: number
+          quotas?: number
+          updated_at?: string | null
+        }
+        Update: {
+          conta?: string
+          created_at?: string | null
+          id?: number
+          id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
+          percentual?: number
+          quotas?: number
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_pl_linha_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_pl_subnota: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_nota_explicativa_bp_dre: number
+          ordem: number | null
+          texto_antes: string | null
+          texto_depois: string | null
+          tipo: string
+          titulo: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_nota_explicativa_bp_dre: number
+          ordem?: number | null
+          texto_antes?: string | null
+          texto_depois?: string | null
+          tipo: string
+          titulo?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_nota_explicativa_bp_dre?: number
+          ordem?: number | null
+          texto_antes?: string | null
+          texto_depois?: string | null
+          tipo?: string
+          titulo?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_pl_subnota_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
             referencedColumns: ["id"]
           },
         ]

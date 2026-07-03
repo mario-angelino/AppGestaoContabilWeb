@@ -27,7 +27,6 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
   const [empresaId, setEmpresaId] = useState<number | null>(null)
   const [periodo2Id, setPeriodo2Id] = useState<number | null>(null)
   const [periodo1Id, setPeriodo1Id] = useState<number | null>(null)
-  const [somenteUm, setSomenteUm] = useState(false)
 
   const { data: empresas = [] } = useQuery<Empresa[]>({
     queryKey: ['df_empresas'],
@@ -78,7 +77,7 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
   }
 
   useEffect(() => {
-    if (!empresa || !bal2 || (!somenteUm && !bal1)) {
+    if (!empresa || !bal2 || !bal1) {
       onChange(null)
       return
     }
@@ -86,11 +85,11 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
       empresa: { id: empresa.id, abreviacao: empresa.abreviacao, razao_social: empresa.razao_social, nome_logo: empresa.nome_logo },
       tipo: 'BP',
       periodo2: toPeriodo(bal2),
-      periodo1: somenteUm || !bal1 ? null : toPeriodo(bal1),
+      periodo1: toPeriodo(bal1),
     }
     onChange(params)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [empresa, bal2, bal1, somenteUm])
+  }, [empresa, bal2, bal1])
 
   function handleEmpresaChange(id: number | null) {
     setEmpresaId(id)
@@ -142,7 +141,7 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
         <select
           value={periodo1Id ?? ''}
           onChange={e => setPeriodo1Id(e.target.value === '' ? null : Number(e.target.value))}
-          disabled={somenteUm || periodo2Id == null}
+          disabled={periodo2Id == null}
           className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white disabled:bg-gray-100 disabled:text-gray-400"
         >
           <option value="">Selecione…</option>
@@ -150,15 +149,6 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
             <option key={b.id} value={b.id}>{MESES[b.mes - 1]}/{b.ano}</option>
           ))}
         </select>
-        <label className="flex items-center gap-2 mt-2 cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={somenteUm}
-            onChange={e => setSomenteUm(e.target.checked)}
-            className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-          />
-          <span className="text-xs text-gray-600">Somente um período</span>
-        </label>
       </div>
     </div>
   )

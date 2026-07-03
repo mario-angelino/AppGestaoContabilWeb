@@ -1,22 +1,28 @@
-import { useRef, useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { StickyNote, Search, Save, Plus, Pencil, X, Copy, Building2, Trash2, Printer, AlertTriangle } from 'lucide-react'
-import { computeNotaQuadros, MESES, type PlanoItem, type BpDreSubgrupoLink, type NotaWrapper } from '../../lib/dfUtils'
-import { fetchBalanceteItens, fetchPlanoItens, fetchLinks, type DFParams, type BalanceteItem } from '../../lib/dfData'
+import { Save, Plus, Pencil, X, Copy, Building2, Trash2, Printer, AlertTriangle, ChevronUp, ChevronDown } from 'lucide-react'
+import { computeNotaQuadros, computeQuadroLivre, calcularDF, podeAgruparCNC, podeAgruparAP, montarQuadroAgrupado, MESES, type PlanoItem, type BpDreSubgrupoLink, type NotaWrapper, type NotaCampo, type NotaCampoOperando, type LinhaLivre, type ModoAgrupamento } from '../../lib/dfUtils'
+import { fetchLinks, type DFParams, type BalanceteItem } from '../../lib/dfData'
 import {
   fetchNotasExplicativasBpDre, fetchNotaItens, fetchClassNotasExplicativas, fetchClassBpDres,
-  saveNotaCampos, upsertNotaExplicativaBpDre, criarNotaTexto, criarNotaEspecial, setNotaItens,
-  fetchPeriodosDisponiveis, clonarNotaParaPeriodo, fetchEmpresasAtivas, excluirNotaExplicativaBpDre,
+  saveNotaCampos, saveModoAgrupamento, saveMostrarSinais, upsertNotaExplicativaBpDre, criarNotaTexto, criarNotaEspecial, setNotaItens,
+  fetchPeriodosDisponiveis, clonarNotaParaPeriodo, fetchEmpresasAtivas, excluirNotaExplicativaBpDre, criarNotaQuadroLivre,
   fetchNotaWrappers, fetchWrappersSelecionados, fetchWrappersSelecionadosBatch, setWrappersSelecionados,
+  fetchNotaCampos, fetchNotaCamposByNotas, addNotaCampo, updateNotaCampo, removeNotaCampo, setNotaCampoOperandos,
+  fetchNotaBpDreItens,
+  fetchLinhasQuadroLivre, fetchLinhasQuadroLivreByNotas, setLinhasQuadroLivre,
   TIPOS_ESPECIAIS,
   type TipoNotaEspecial,
   type NotaExplicativaBpDre, type NotaExplicativaBpDreItem, type ClassNotaExplicativaOpt, type ClassBpDreOpt,
 } from '../../lib/notasExplicativasData'
 import { type NotaParaImpressao } from '../../lib/gerarNotasExport'
-import NotaFiltro from './NotaFiltro'
 import NotaQuadroView, { ResumoAtivoPassivo } from './NotaQuadroView'
+import NotaQuadroAgrupadoView from './NotaQuadroAgrupadoView'
 import ImprimirNotasModal from './ImprimirNotasModal'
 import RichTextEditor from '../../components/RichTextEditor'
+import NotaInvestEditor from './NotaInvestEditor'
+import NotaPlEditor from './NotaPlEditor'
+import { useDFsContext } from './DFsContext'
 
 interface Resultado {
   params: DFParams
@@ -27,95 +33,25 @@ interface Resultado {
 }
 
 export default function NotasExplicativas() {
-  const [params, setParams] = useState<DFParams | null>(null)
-  const [resultado, setResultado] = useState<Resultado | null>(null)
-  const [buscando, setBuscando] = useState(false)
-  const empresaIdRef = useRef<number | null>(null)
+  const { params, resultado: ctx } = useDFsContext()
 
-  const canBuscar = params != null
-
-  function handleParamsChange(p: DFParams | null) {
-    const novaEmpresaId = p?.empresa.id ?? null
-    if (novaEmpresaId !== empresaIdRef.current) {
-      setResultado(null)
-    }
-    empresaIdRef.current = novaEmpresaId
-    setParams(p)
+  if (!params || !ctx) {
+    return (
+      <p className="text-sm text-gray-400 text-center py-20">
+        Selecione os filtros e clique em "Buscar" para visualizar as notas explicativas.
+      </p>
+    )
   }
 
-  async function handleBuscar() {
-    if (!params) return
-    setBuscando(true)
-    try {
-      const [bItemsFinal, planoItensFinal] = await Promise.all([
-        fetchBalanceteItens(params.periodo2.balanceteId),
-        fetchPlanoItens(params.periodo2.planoContasId),
-      ])
-
-      let bItemsInicial: BalanceteItem[] | undefined
-      let planoItensInicial: PlanoItem[] | undefined
-      if (params.periodo1) {
-        bItemsInicial = await fetchBalanceteItens(params.periodo1.balanceteId)
-        planoItensInicial = params.periodo1.planoContasId === params.periodo2.planoContasId
-          ? planoItensFinal
-          : await fetchPlanoItens(params.periodo1.planoContasId)
-      }
-
-      setResultado({ params, planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial })
-    } finally {
-      setBuscando(false)
-    }
+  const resultado: Resultado = {
+    params,
+    bItemsFinal: ctx.bItemsFinal,
+    planoItensFinal: ctx.planoItensFinal,
+    bItemsInicial: ctx.bItemsInicial,
+    planoItensInicial: ctx.planoItensInicial,
   }
 
-  return (
-    <div className="flex-1 flex flex-col">
-      {/* Page header */}
-      <div className="px-8 py-6 border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <StickyNote size={22} className="text-blue-600" />
-          <div>
-            <h1 className="text-lg font-semibold text-gray-900">Notas Explicativas</h1>
-            <p className="text-sm text-gray-500 mt-0.5">Selecione empresa e período(s) para visualizar e editar as notas</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Filtros */}
-      <div className="px-8 py-6 border-b border-gray-200">
-        <NotaFiltro onChange={handleParamsChange} />
-
-        <div className="flex items-center gap-3 mt-5">
-          <button
-            onClick={handleBuscar}
-            disabled={!canBuscar || buscando}
-            className="flex items-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-          >
-            {buscando ? (
-              <>
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Buscando…
-              </>
-            ) : (
-              <>
-                <Search size={16} />
-                Buscar
-              </>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Resultado */}
-      <div className="flex-1 px-8 py-6 overflow-y-auto">
-        {!resultado && (
-          <p className="text-sm text-gray-400 text-center py-20">
-            Selecione os filtros e clique em "Buscar" para visualizar as notas explicativas.
-          </p>
-        )}
-        {resultado && <NotasContent resultado={resultado} />}
-      </div>
-    </div>
-  )
+  return <NotasContent resultado={resultado} />
 }
 
 function NotasContent({ resultado }: { resultado: Resultado }) {
@@ -171,6 +107,18 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
     wrapperSelPorNota.get(row.id_nota_explicativa_bp_dre)!.add(row.id_nota_wrapper)
   }
 
+  const { data: camposPorNota = new Map<number, NotaCampo[]>() } = useQuery({
+    queryKey: ['nota_campos_batch', idsNota],
+    queryFn: () => fetchNotaCamposByNotas(idsNota),
+    enabled: idsNota.length > 0,
+  })
+
+  const { data: linhasLivrePorNota = new Map<number, LinhaLivre[]>() } = useQuery({
+    queryKey: ['nota_linhas_livre_batch', idsNota],
+    queryFn: () => fetchLinhasQuadroLivreByNotas(idsNota),
+    enabled: idsNota.length > 0,
+  })
+
   const [novaCapaId, setNovaCapaId] = useState<number | ''>('')
   const [criando, setCriando] = useState(false)
   const [mostrarCriarQuadro, setMostrarCriarQuadro] = useState(false)
@@ -178,6 +126,10 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   const [tituloTexto, setTituloTexto] = useState('')
   const [criandoTexto, setCriandoTexto] = useState(false)
   const [mostrarCriarTexto, setMostrarCriarTexto] = useState(false)
+
+  const [tituloQuadroLivre, setTituloQuadroLivre] = useState('')
+  const [criandoQuadroLivre, setCriandoQuadroLivre] = useState(false)
+  const [mostrarCriarQuadroLivre, setMostrarCriarQuadroLivre] = useState(false)
 
   const [mostrarCriarEspecial, setMostrarCriarEspecial] = useState(false)
   const [tipoEspecial, setTipoEspecial] = useState<TipoNotaEspecial | ''>('')
@@ -196,13 +148,37 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
     itensPorNota.get(item.id_nota_explicativa_bp_dre)!.push(item.id_class_nota_explicativa)
   }
 
+  const resultadoDreFinal = useMemo(
+    () => calcularDF(bItemsFinal, planoItensFinal, links).totalResultado,
+    [bItemsFinal, planoItensFinal, links],
+  )
+  const resultadoDreInicial = useMemo(
+    () => (planoItensInicial && bItemsInicial ? calcularDF(bItemsInicial, planoItensInicial, links).totalResultado : 0),
+    [bItemsInicial, planoItensInicial, links],
+  )
+  const nomesNe = useMemo(() => new Map(classNotas.map(c => [c.id, c.desc_ne])), [classNotas])
+  const nomesBp = useMemo(() => new Map(classBpDres.map(c => [c.id, c.desc_bp_dre])), [classBpDres])
+
   const notasParaImpressao: NotaParaImpressao[] = notas.map(nota => {
-    const allowedSubgrupoIds = new Set(
+    const quadroLivre = nota.tipo === 'quadro' && nota.id_class_bp_dre == null
+    const allowedSubgrupoIds = quadroLivre ? undefined : new Set(
       links.filter(l => l.id_class_bp_dre === nota.id_class_bp_dre).map(l => l.id_class_subgrupo)
     )
     const wrapperIdsSelecionados = wrapperSelPorNota.get(nota.id) ?? new Set<number>()
     const wrappersDaNota = wrappers.filter(v => wrapperIdsSelecionados.has(v.id))
-    const quadros = nota.tipo === 'quadro'
+    const quadros = quadroLivre
+      ? computeQuadroLivre(
+          linhasLivrePorNota.get(nota.id) ?? [],
+          planoItensFinal, bItemsFinal,
+          planoItensInicial, bItemsInicial,
+          camposPorNota.get(nota.id) ?? [],
+          nota.fl_mostrar_sinais,
+          resultadoDreFinal,
+          resultadoDreInicial,
+          nomesNe,
+          nomesBp,
+        )
+      : nota.tipo === 'quadro'
       ? computeNotaQuadros(
           itensPorNota.get(nota.id) ?? [],
           planoItensFinal, bItemsFinal,
@@ -210,16 +186,21 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           allowedSubgrupoIds,
           wrappersDaNota,
           nota.id_class_bp_dre ?? undefined,
+          camposPorNota.get(nota.id) ?? [],
+          nota.fl_mostrar_sinais,
+          resultadoDreFinal,
+          resultadoDreInicial,
         )
       : []
     return {
       id: nota.id,
       numeroNota: nota.numero_nota,
-      titulo: nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`),
+      titulo: nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? nota.titulo ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`),
       tipo: nota.tipo,
       textoAntes: nota.texto_antes ?? '',
       textoDepois: nota.texto_depois ?? '',
       quadros,
+      modoAgrupamento: (nota.fl_agrupar ? 'cnc' : nota.fl_agrupar_ap ? 'ap' : 'nenhum') as ModoAgrupamento,
     }
   })
 
@@ -234,6 +215,20 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
       setEditandoId(nova.id)
     } finally {
       setCriando(false)
+    }
+  }
+
+  async function handleCriarQuadroLivre() {
+    if (!tituloQuadroLivre.trim()) return
+    setCriandoQuadroLivre(true)
+    try {
+      const nova = await criarNotaQuadroLivre(idEmpresa, ano, mes, tituloQuadroLivre.trim())
+      setTituloQuadroLivre('')
+      setMostrarCriarQuadroLivre(false)
+      await queryClient.invalidateQueries({ queryKey: ['notas_explicativas', idEmpresa, ano, mes] })
+      setEditandoId(nova.id)
+    } finally {
+      setCriandoQuadroLivre(false)
     }
   }
 
@@ -270,6 +265,11 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
     queryClient.invalidateQueries({ queryKey: ['notas_explicativas_itens'] })
     queryClient.invalidateQueries({ queryKey: ['nota_wrappers_selecionados_batch'] })
     queryClient.invalidateQueries({ queryKey: ['nota_wrappers_selecionados'] })
+    // batches usados na montagem da impressão (quadro livre + campos calculados)
+    queryClient.invalidateQueries({ queryKey: ['nota_linhas_livre_batch'] })
+    queryClient.invalidateQueries({ queryKey: ['nota_linhas_livre'] })
+    queryClient.invalidateQueries({ queryKey: ['nota_campos_batch'] })
+    queryClient.invalidateQueries({ queryKey: ['nota_bpdre_itens'] })
   }
 
   if (loadingNotas) {
@@ -305,7 +305,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
               {nota.numero_nota != null ? `Nº ${nota.numero_nota}` : '—'}
             </span>
             <span className="flex-1 text-sm text-gray-900">
-              {nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`)}
+              {nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? nota.titulo ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`)}
             </span>
             <button
               onClick={() => setEditandoId(nota.id)}
@@ -408,6 +408,40 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           </button>
         )}
 
+        {mostrarCriarQuadroLivre ? (
+          <div className="border border-dashed border-gray-300 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
+            <input
+              type="text"
+              value={tituloQuadroLivre}
+              onChange={e => setTituloQuadroLivre(e.target.value)}
+              placeholder="Título do quadro livre (ex.: EBITDA)…"
+              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              onClick={handleCriarQuadroLivre}
+              disabled={!tituloQuadroLivre.trim() || criandoQuadroLivre}
+              className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              <Plus size={16} />
+              Adicionar
+            </button>
+            <button
+              onClick={() => { setMostrarCriarQuadroLivre(false); setTituloQuadroLivre('') }}
+              className="text-sm text-gray-500 hover:text-gray-700 px-2 py-2"
+            >
+              Cancelar
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => setMostrarCriarQuadroLivre(true)}
+            className="flex items-center gap-2 border border-dashed border-gray-300 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-50 hover:border-gray-400 transition-colors"
+          >
+            <Plus size={16} />
+            Nota com quadro livre
+          </button>
+        )}
+
         {tiposEspeciaisDisponiveis.length > 0 && (
           mostrarCriarEspecial ? (
             <div className="border border-dashed border-gray-300 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
@@ -455,6 +489,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           nota={notaEditando}
           itensVinculados={itens.filter(i => i.id_nota_explicativa_bp_dre === notaEditando.id)}
           classNotas={classNotas}
+          classBpDres={classBpDres}
           wrappers={wrappers}
           links={links}
           planoItensFinal={planoItensFinal}
@@ -471,6 +506,8 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         <ImprimirNotasModal
           params={params}
           notas={notasParaImpressao}
+          bItemsInicial={bItemsInicial ?? []}
+          bItemsFinal={bItemsFinal}
           onClose={() => setImprimindo(false)}
         />
       )}
@@ -478,7 +515,11 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   )
 }
 
-function CopiarNotaButton({ nota, idEmpresa, onDone }: { nota: NotaExplicativaBpDre; idEmpresa: number; onDone: () => void }) {
+function CopiarNotaButton({ nota, idEmpresa, onDone }: {
+  nota: NotaExplicativaBpDre
+  idEmpresa: number
+  onDone: () => void
+}) {
   const [aberto, setAberto] = useState(false)
   const [periodoSel, setPeriodoSel] = useState('')
   const [copiando, setCopiando] = useState(false)
@@ -493,10 +534,12 @@ function CopiarNotaButton({ nota, idEmpresa, onDone }: { nota: NotaExplicativaBp
   async function handleCopiar() {
     if (!periodoSel) return
     const [anoStr, mesStr] = periodoSel.split('-')
+    const destAno = Number(anoStr)
+    const destMes = Number(mesStr)
     setCopiando(true)
     setErro(null)
     try {
-      const res = await clonarNotaParaPeriodo(nota.id, Number(anoStr), Number(mesStr))
+      const res = await clonarNotaParaPeriodo(nota.id, destAno, destMes)
       if (!res.ok) {
         setErro('Já existe uma nota para este item no período selecionado.')
         return
@@ -551,7 +594,11 @@ function CopiarNotaButton({ nota, idEmpresa, onDone }: { nota: NotaExplicativaBp
   )
 }
 
-function CopiarParaEmpresaButton({ nota, idEmpresaAtual, onDone }: { nota: NotaExplicativaBpDre; idEmpresaAtual: number; onDone: () => void }) {
+function CopiarParaEmpresaButton({ nota, idEmpresaAtual, onDone }: {
+  nota: NotaExplicativaBpDre
+  idEmpresaAtual: number
+  onDone: () => void
+}) {
   const [aberto, setAberto] = useState(false)
   const [empresaSel, setEmpresaSel] = useState<number | ''>('')
   const [periodoSel, setPeriodoSel] = useState('')
@@ -575,10 +622,13 @@ function CopiarParaEmpresaButton({ nota, idEmpresaAtual, onDone }: { nota: NotaE
   async function handleCopiar() {
     if (!empresaSel || !periodoSel) return
     const [anoStr, mesStr] = periodoSel.split('-')
+    const destAno = Number(anoStr)
+    const destMes = Number(mesStr)
+    const destEmpresa = Number(empresaSel)
     setCopiando(true)
     setErro(null)
     try {
-      const res = await clonarNotaParaPeriodo(nota.id, Number(anoStr), Number(mesStr), Number(empresaSel))
+      const res = await clonarNotaParaPeriodo(nota.id, destAno, destMes, destEmpresa)
       if (!res.ok) {
         setErro('Já existe uma nota para este item no período/empresa selecionado.')
         return
@@ -696,6 +746,7 @@ interface NotaCardProps {
   nota: NotaExplicativaBpDre
   itensVinculados: NotaExplicativaBpDreItem[]
   classNotas: ClassNotaExplicativaOpt[]
+  classBpDres: ClassBpDreOpt[]
   wrappers: NotaWrapper[]
   links: BpDreSubgrupoLink[]
   planoItensFinal: PlanoItem[]
@@ -708,11 +759,12 @@ interface NotaCardProps {
 }
 
 function NotaCard({
-  nota, itensVinculados, classNotas, wrappers, links, planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial, params, onSaved, onClose,
+  nota, itensVinculados, classNotas, classBpDres, wrappers, links, planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial, params, onSaved, onClose,
 }: NotaCardProps) {
   const isTexto = nota.tipo === 'texto'
   const isQuadro = nota.tipo === 'quadro'
   const isEspecial = !isTexto && !isQuadro
+  const isQuadroLivre = isQuadro && nota.id_class_bp_dre == null // quadro sem class_bp_dre (ex.: EBITDA)
   const [selecionados, setSelecionados] = useState<Set<number>>(
     () => new Set(itensVinculados.map(i => i.id_class_nota_explicativa))
   )
@@ -720,14 +772,77 @@ function NotaCard({
   const [titulo, setTitulo] = useState(nota.titulo ?? '')
   const [textoAntes, setTextoAntes] = useState(nota.texto_antes ?? '')
   const [textoDepois, setTextoDepois] = useState(nota.texto_depois ?? '')
+  const [modo, setModo] = useState<ModoAgrupamento>(nota.fl_agrupar ? 'cnc' : nota.fl_agrupar_ap ? 'ap' : 'nenhum')
+  const [mostrarSinais, setMostrarSinais] = useState<boolean>(nota.fl_mostrar_sinais)
   const [salvando, setSalvando] = useState(false)
   const [dirty, setDirty] = useState(false)
 
+  const qc = useQueryClient()
   const { data: wrappersSelecionadosInit = [] } = useQuery({
     queryKey: ['nota_wrappers_selecionados', nota.id],
     queryFn: () => fetchWrappersSelecionados(nota.id),
     enabled: isQuadro,
   })
+  const { data: campos = [] } = useQuery({
+    queryKey: ['nota_campos', nota.id],
+    queryFn: () => fetchNotaCampos(nota.id),
+    enabled: isQuadro,
+  })
+  const refreshCampos = () => {
+    qc.invalidateQueries({ queryKey: ['nota_campos', nota.id] })
+    qc.invalidateQueries({ queryKey: ['nota_campos_batch'] })
+  }
+  const { data: bpDreItensInit = [] } = useQuery({
+    queryKey: ['nota_bpdre_itens', nota.id],
+    queryFn: () => fetchNotaBpDreItens(nota.id),
+    enabled: isQuadroLivre,
+  })
+  const [selecionadosBpDre, setSelecionadosBpDre] = useState<Set<number> | null>(null)
+  const bpDreSelecionados: Set<number> = selecionadosBpDre ?? new Set(bpDreItensInit)
+  function toggleBpDre(id: number) {
+    setSelecionadosBpDre(prev => {
+      const base = prev ?? new Set(bpDreItensInit)
+      const next = new Set(base)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    setDirty(true)
+  }
+
+  // Ordem unificada das linhas do quadro livre (class_bp_dre + class_ne intercaladas)
+  const { data: linhasLivreInit = [] } = useQuery({
+    queryKey: ['nota_linhas_livre', nota.id],
+    queryFn: () => fetchLinhasQuadroLivre(nota.id),
+    enabled: isQuadroLivre,
+  })
+  const [ordemLivre, setOrdemLivre] = useState<LinhaLivre[] | null>(null)
+  const linhasLivre = useMemo<LinhaLivre[]>(() => {
+    const seen = new Set<string>()
+    const out: LinhaLivre[] = []
+    const push = (l: LinhaLivre) => {
+      const k = `${l.tipo}:${l.id}`
+      if (seen.has(k)) return
+      const selecionada = l.tipo === 'ne' ? selecionados.has(l.id) : bpDreSelecionados.has(l.id)
+      if (!selecionada) return
+      seen.add(k); out.push(l)
+    }
+    // primeiro na ordem salva/editada, depois as recém-selecionadas ainda sem posição
+    for (const l of (ordemLivre ?? linhasLivreInit)) push(l)
+    for (const id of bpDreSelecionados) push({ tipo: 'bpdre', id })
+    for (const id of selecionados) push({ tipo: 'ne', id })
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ordemLivre, linhasLivreInit, selecionados, bpDreSelecionados])
+  function moveLinha(index: number, dir: -1 | 1) {
+    const arr = [...linhasLivre]
+    const j = index + dir
+    if (j < 0 || j >= arr.length) return
+    const tmp = arr[index]; arr[index] = arr[j]; arr[j] = tmp
+    setOrdemLivre(arr)
+    setDirty(true)
+  }
+
   const [selecionadosWrapper, setSelecionadosWrapper] = useState<Set<number> | null>(null)
   const wrappersSelecionados: Set<number> = selecionadosWrapper ?? new Set(wrappersSelecionadosInit)
 
@@ -772,13 +887,18 @@ function NotaCard({
     try {
       const numero = numeroNota.trim() === '' ? null : Number(numeroNota)
       const promises: Promise<unknown>[] = [
-        saveNotaCampos(nota.id, numero, textoAntes, textoDepois, isTexto ? titulo : undefined),
+        saveNotaCampos(nota.id, numero, textoAntes, textoDepois, (isTexto || isQuadroLivre) ? titulo : undefined),
       ]
       if (!isTexto) {
-        promises.push(setNotaItens(nota.id, Array.from(selecionados)))
-        promises.push(setWrappersSelecionados(nota.id, Array.from(wrappersSelecionados)))
+        if (isQuadroLivre) {
+          promises.push(setLinhasQuadroLivre(nota.id, linhasLivre))
+        } else {
+          promises.push(setNotaItens(nota.id, Array.from(selecionados)))
+          promises.push(setWrappersSelecionados(nota.id, Array.from(wrappersSelecionados)))
+        }
       }
       await Promise.all(promises)
+
       setDirty(false)
       onSaved()
     } finally {
@@ -786,32 +906,74 @@ function NotaCard({
     }
   }
 
-  const allowedSubgrupoIds = new Set(
+  // quadro livre não filtra por subgrupo/bp_dre (agrega qualquer class_ne selecionada)
+  const allowedSubgrupoIds = isQuadroLivre ? undefined : new Set(
     links.filter(l => l.id_class_bp_dre === nota.id_class_bp_dre).map(l => l.id_class_subgrupo)
+  )
+
+  const resultadoDreFinal = useMemo(
+    () => calcularDF(bItemsFinal, planoItensFinal, links).totalResultado,
+    [bItemsFinal, planoItensFinal, links],
+  )
+  const resultadoDreInicial = useMemo(
+    () => (planoItensInicial && bItemsInicial ? calcularDF(bItemsInicial, planoItensInicial, links).totalResultado : 0),
+    [bItemsInicial, planoItensInicial, links],
   )
 
   const wrappersSelecionadosFiltrados = wrappers.filter(v => wrappersSelecionados.has(v.id))
 
-  const quadros = isQuadro ? computeNotaQuadros(
-    Array.from(selecionados),
-    planoItensFinal,
-    bItemsFinal,
-    planoItensInicial,
-    bItemsInicial,
-    allowedSubgrupoIds,
-    wrappersSelecionadosFiltrados,
-    nota.id_class_bp_dre ?? undefined,
-  ) : []
+  const nomesNe = useMemo(() => new Map(classNotas.map(c => [c.id, c.desc_ne])), [classNotas])
+  const nomesBp = useMemo(() => new Map(classBpDres.map(c => [c.id, c.desc_bp_dre])), [classBpDres])
+
+  const quadros = isQuadroLivre
+    ? computeQuadroLivre(
+        linhasLivre,
+        planoItensFinal,
+        bItemsFinal,
+        planoItensInicial,
+        bItemsInicial,
+        campos,
+        mostrarSinais,
+        resultadoDreFinal,
+        resultadoDreInicial,
+        nomesNe,
+        nomesBp,
+      )
+    : isQuadro ? computeNotaQuadros(
+      Array.from(selecionados),
+      planoItensFinal,
+      bItemsFinal,
+      planoItensInicial,
+      bItemsInicial,
+      allowedSubgrupoIds,
+      wrappersSelecionadosFiltrados,
+      nota.id_class_bp_dre ?? undefined,
+      campos,
+      mostrarSinais,
+      resultadoDreFinal,
+      resultadoDreInicial,
+    ) : []
+
+  const podeCnc = isQuadro && podeAgruparCNC(quadros)
+  const podeAp = isQuadro && podeAgruparAP(quadros)
+  const modoEfetivo: ModoAgrupamento = modo === 'cnc' && podeCnc ? 'cnc' : modo === 'ap' && podeAp ? 'ap' : 'nenhum'
+  const agrupadoData = modoEfetivo !== 'nenhum' ? montarQuadroAgrupado(quadros, modoEfetivo) : null
+
+  async function toggleModo(alvo: 'cnc' | 'ap', marcado: boolean) {
+    const novo: ModoAgrupamento = marcado ? alvo : 'nenhum'
+    setModo(novo)
+    try { await saveModoAgrupamento(nota.id, novo); onSaved() } catch { /* mantém estado local */ }
+  }
 
   return (
     <div className="border border-gray-200 rounded-2xl p-6 space-y-4">
       <div className="flex items-center gap-3">
-        {isTexto ? (
+        {isTexto || isQuadroLivre ? (
           <input
             type="text"
             value={titulo}
             onChange={e => { setTitulo(e.target.value); setDirty(true) }}
-            placeholder="Título da nota"
+            placeholder={isQuadroLivre ? 'Título do quadro (ex.: EBITDA)' : 'Título da nota'}
             className="flex-1 text-base font-semibold text-gray-900 border border-gray-300 rounded-lg px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         ) : isEspecial ? (
@@ -822,6 +984,28 @@ function NotaCard({
           <h3 className="text-base font-semibold text-gray-900 flex-1">
             {nota.class_bp_dre?.desc_bp_dre ?? `Nota #${nota.id}`}
           </h3>
+        )}
+        {podeCnc && (
+          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none" title="Agrupa listando as class_ne/wrappers com valor combinado e segrega ao final em circulante / não circulante">
+            <input
+              type="checkbox"
+              checked={modo === 'cnc'}
+              onChange={e => toggleModo('cnc', e.target.checked)}
+              className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            />
+            Agrupar - C/NC
+          </label>
+        )}
+        {podeAp && (
+          <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none" title="Agrupa listando as class_ne/wrappers com valor combinado e segrega ao final em ativo / passivo / líquido">
+            <input
+              type="checkbox"
+              checked={modo === 'ap'}
+              onChange={e => toggleModo('ap', e.target.checked)}
+              className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            />
+            Agrupar - A/P
+          </label>
         )}
         <label className="flex items-center gap-2 text-sm text-gray-600">
           Nota nº
@@ -843,13 +1027,29 @@ function NotaCard({
       </div>
 
       {isEspecial ? (
-        <>
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Layout específico deste tipo de nota ainda não implementado. Use os campos de texto abaixo para inserir o conteúdo temporariamente.
-          </div>
-          <RichTextField label="Texto da nota" value={textoAntes} onChange={v => { setTextoAntes(v); setDirty(true) }} />
-          <RichTextField label="Texto complementar" value={textoDepois} onChange={v => { setTextoDepois(v); setDirty(true) }} />
-        </>
+        nota.tipo === 'investimento' ? (
+          <NotaInvestEditor
+            nota={nota}
+            params={params}
+            planoItensFinal={planoItensFinal}
+            bItemsFinal={bItemsFinal}
+            bItemsInicial={bItemsInicial}
+          />
+        ) : nota.tipo === 'patrimonio_liquido' ? (
+          <NotaPlEditor
+            nota={nota}
+            params={params}
+            bItemsFinal={bItemsFinal}
+          />
+        ) : (
+          <>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              Layout específico deste tipo de nota ainda não implementado. Use os campos de texto abaixo para inserir o conteúdo temporariamente.
+            </div>
+            <RichTextField label="Texto da nota" value={textoAntes} onChange={v => { setTextoAntes(v); setDirty(true) }} />
+            <RichTextField label="Texto complementar" value={textoDepois} onChange={v => { setTextoDepois(v); setDirty(true) }} />
+          </>
+        )
       ) : isTexto ? (
         <RichTextField label="Texto da nota" value={textoAntes} onChange={v => { setTextoAntes(v); setDirty(true) }} />
       ) : (
@@ -892,6 +1092,34 @@ function NotaCard({
             </div>
           </div>
 
+          {/* Linhas de BP/DRE (só no quadro livre) */}
+          {isQuadroLivre && (
+            <BpDreChecklist options={classBpDres} selecionados={bpDreSelecionados} onToggle={toggleBpDre} />
+          )}
+
+          {/* Ordem das linhas (só no quadro livre) */}
+          {isQuadroLivre && linhasLivre.length > 0 && (
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Ordem das linhas</p>
+              <div className="border border-gray-100 rounded-lg divide-y divide-gray-50">
+                {linhasLivre.map((l, i) => {
+                  const desc = l.tipo === 'ne'
+                    ? (classNotas.find(c => c.id === l.id)?.desc_ne ?? String(l.id))
+                    : (classBpDres.find(c => c.id === l.id)?.desc_bp_dre ?? String(l.id))
+                  return (
+                    <div key={`${l.tipo}-${l.id}`} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                      <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${l.tipo === 'bpdre' ? 'bg-blue-50 text-blue-600' : 'bg-gray-100 text-gray-500'}`}>{l.tipo === 'bpdre' ? 'BP/DRE' : 'NE'}</span>
+                      <span className="flex-1 text-gray-700 truncate">{desc}</span>
+                      <button onClick={() => moveLinha(i, -1)} disabled={i === 0} className="text-gray-400 hover:text-gray-700 disabled:opacity-30 p-0.5" title="Subir"><ChevronUp size={15} /></button>
+                      <button onClick={() => moveLinha(i, 1)} disabled={i === linhasLivre.length - 1} className="text-gray-400 hover:text-gray-700 disabled:opacity-30 p-0.5" title="Descer"><ChevronDown size={15} /></button>
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1">"Resultado do Exercício" e os campos calculados se posicionam automaticamente (topo / após suas contas).</p>
+            </div>
+          )}
+
           {/* Guardrail: itens individuais que já constam em variável selecionada */}
           {guardrailItems.length > 0 && (
             <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
@@ -909,17 +1137,32 @@ function NotaCard({
             </div>
           )}
 
+          {/* Campos calculados (linhas negrito) */}
+          <CamposCalculadosEditor
+            idNota={nota.id}
+            campos={campos}
+            classNeOperandos={Array.from(selecionados).map(id => ({ id, desc: classNotas.find(c => c.id === id)?.desc_ne ?? String(id) }))}
+            bpDreOperandos={Array.from(bpDreSelecionados).map(id => ({ id, desc: classBpDres.find(c => c.id === id)?.desc_bp_dre ?? String(id) }))}
+            onChanged={refreshCampos}
+            mostrarSinais={mostrarSinais}
+            onToggleSinais={async v => { setMostrarSinais(v); try { await saveMostrarSinais(nota.id, v); onSaved() } catch { /* mantém estado local */ } }}
+          />
+
           {/* Texto antes */}
           <RichTextField label="Texto antes do quadro" value={textoAntes} onChange={v => { setTextoAntes(v); setDirty(true) }} />
 
           {/* Quadros */}
           {quadros.length > 0 ? (
-            <div className="space-y-4">
-              {quadros.map(q => (
-                <NotaQuadroView key={q.subgrupo.id} quadro={q} params={params} wrappers={wrappersSelecionadosFiltrados} />
-              ))}
-              <ResumoAtivoPassivo quadros={quadros} params={params} />
-            </div>
+            agrupadoData ? (
+              <NotaQuadroAgrupadoView agrupado={agrupadoData} params={params} />
+            ) : (
+              <div className="space-y-4">
+                {quadros.map(q => (
+                  <NotaQuadroView key={q.subgrupo.id} quadro={q} params={params} wrappers={wrappersSelecionadosFiltrados} />
+                ))}
+                <ResumoAtivoPassivo quadros={quadros} params={params} />
+              </div>
+            )
           ) : (
             <p className="text-sm text-gray-400 text-center py-4 border border-dashed border-gray-200 rounded-lg">
               Nenhum quadro com saldo para os itens vinculados no período selecionado.
@@ -954,6 +1197,201 @@ function RichTextField({ label, value, onChange }: { label: string; value: strin
     <div>
       <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">{label}</p>
       <RichTextEditor value={value} onChange={onChange} placeholder="Digite o texto…" />
+    </div>
+  )
+}
+
+// ── Checklist de linhas class_bp_dre (quadro livre) ──────────────────────────
+
+function BpDreChecklist({ options, selecionados, onToggle }: {
+  options: ClassBpDreOpt[]
+  selecionados: Set<number>
+  onToggle: (id: number) => void
+}) {
+  const [busca, setBusca] = useState('')
+  const q = busca.trim().toLowerCase()
+  // sempre mostra as selecionadas; filtra as demais pela busca
+  const visiveis = options.filter(o => selecionados.has(o.id) || q === '' || o.desc_bp_dre.toLowerCase().includes(q))
+  return (
+    <div>
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Linhas de BP/DRE (quadro livre)</p>
+      <input
+        type="text"
+        value={busca}
+        onChange={e => setBusca(e.target.value)}
+        placeholder="Buscar linha de BP/DRE…"
+        className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm mb-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+      />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 max-h-48 overflow-y-auto border border-gray-100 rounded-lg p-3">
+        {visiveis.map(o => (
+          <label key={o.id} className="flex items-center gap-2 text-sm cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={selecionados.has(o.id)}
+              onChange={() => onToggle(o.id)}
+              className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+            />
+            <span className="text-gray-700">{o.desc_bp_dre}</span>
+          </label>
+        ))}
+        {visiveis.length === 0 && <p className="text-xs text-gray-400 col-span-full">Nenhuma linha de BP/DRE encontrada.</p>}
+      </div>
+    </div>
+  )
+}
+
+// ── Editor de campos calculados (linhas negrito da nota quadro) ───────────────
+
+interface OperandoOpt { id: number; desc: string }
+
+function CamposCalculadosEditor({ idNota, campos, classNeOperandos, bpDreOperandos, onChanged, mostrarSinais, onToggleSinais }: {
+  idNota: number
+  campos: NotaCampo[]
+  classNeOperandos: OperandoOpt[]
+  bpDreOperandos: OperandoOpt[]
+  onChanged: () => void
+  mostrarSinais: boolean
+  onToggleSinais: (v: boolean) => void
+}) {
+  async function handleAdd() {
+    await addNotaCampo(idNota, 'Novo campo', campos.length + 1)
+    onChanged()
+  }
+  return (
+    <div className="rounded-lg bg-gray-50 border border-gray-100 p-3 space-y-3">
+      <div className="flex items-center gap-2">
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide flex-1">Campos calculados (linhas em negrito)</p>
+        {campos.length > 0 && (
+          <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none whitespace-nowrap" title="Mostra (+)/(−) na frente das contas conforme somam ou subtraem nos campos calculados">
+            <input type="checkbox" checked={mostrarSinais} onChange={e => onToggleSinais(e.target.checked)} className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+            Mostrar sinais (+/−)
+          </label>
+        )}
+        <button onClick={handleAdd} className="flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800 font-medium">
+          <Plus size={14} /> Campo calculado
+        </button>
+      </div>
+      {campos.length === 0 && <p className="text-xs text-gray-400">Nenhum campo calculado. Ex.: "Receita Bruta de Serviços" = soma das receitas.</p>}
+      {campos.map(campo => (
+        <CampoRow
+          key={campo.id}
+          campo={campo}
+          classNeOperandos={classNeOperandos}
+          bpDreOperandos={bpDreOperandos}
+          outrosCampos={campos.filter(c => c.id !== campo.id).map(c => ({ id: c.id, desc: c.descricao }))}
+          onChanged={onChanged}
+        />
+      ))}
+    </div>
+  )
+}
+
+function CampoRow({ campo, classNeOperandos, bpDreOperandos, outrosCampos, onChanged }: {
+  campo: NotaCampo
+  classNeOperandos: OperandoOpt[]
+  bpDreOperandos: OperandoOpt[]
+  outrosCampos: OperandoOpt[]
+  onChanged: () => void
+}) {
+  const [desc, setDesc] = useState(campo.descricao)
+
+  const signClassNe = (id: number) => campo.operandos.find(op => op.idClassNotaExplicativa === id)?.sinal ?? 0
+  const signBpDre = (id: number) => campo.operandos.find(op => op.idClassBpDre === id)?.sinal ?? 0
+  const signCampoRef = (id: number) => campo.operandos.find(op => op.idNotaCampoRef === id)?.sinal ?? 0
+  const signResultado = campo.operandos.find(op => op.flResultadoExercicio)?.sinal ?? 0
+
+  async function salvarDesc() {
+    if (desc.trim() !== campo.descricao) { await updateNotaCampo(campo.id, { descricao: desc.trim() || 'Campo' }); onChanged() }
+  }
+  async function toggleBranco() {
+    await updateNotaCampo(campo.id, { flLinhaBrancoDepois: !campo.flLinhaBrancoDepois }); onChanged()
+  }
+  async function handleRemove() { await removeNotaCampo(campo.id); onChanged() }
+
+  function cycle(cur: 0 | 1 | -1): 0 | 1 | -1 { return cur === 0 ? 1 : cur === 1 ? -1 : 0 }
+
+  async function setSign(kind: 'ne' | 'bpdre' | 'campo', id: number, novo: 0 | 1 | -1) {
+    const restantes = campo.operandos.filter(op =>
+      kind === 'ne' ? op.idClassNotaExplicativa !== id
+        : kind === 'bpdre' ? op.idClassBpDre !== id
+        : op.idNotaCampoRef !== id
+    )
+    const next: NotaCampoOperando[] = [...restantes]
+    if (novo !== 0) {
+      next.push(kind === 'ne' ? { idClassNotaExplicativa: id, sinal: novo }
+        : kind === 'bpdre' ? { idClassBpDre: id, sinal: novo }
+        : { idNotaCampoRef: id, sinal: novo })
+    }
+    await setNotaCampoOperandos(campo.id, next)
+    onChanged()
+  }
+
+  async function setSignResultado(novo: 0 | 1 | -1) {
+    const restantes = campo.operandos.filter(op => !op.flResultadoExercicio)
+    const next: NotaCampoOperando[] = [...restantes]
+    if (novo !== 0) next.push({ flResultadoExercicio: true, sinal: novo })
+    await setNotaCampoOperandos(campo.id, next)
+    onChanged()
+  }
+
+  const chip = (sinal: 0 | 1 | -1) =>
+    sinal === 1 ? 'bg-emerald-100 text-emerald-700' : sinal === -1 ? 'bg-rose-100 text-rose-700' : 'bg-gray-100 text-gray-400'
+  const chipTxt = (sinal: 0 | 1 | -1) => (sinal === 1 ? '+' : sinal === -1 ? '−' : '·')
+
+  return (
+    <div className="rounded border border-gray-200 bg-white p-2 space-y-2">
+      <div className="flex items-center gap-2">
+        <input
+          type="text"
+          value={desc}
+          onChange={e => setDesc(e.target.value)}
+          onBlur={salvarDesc}
+          className="flex-1 text-sm font-semibold border border-gray-200 rounded px-2 py-1 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          placeholder="Descrição (ex.: Receita Bruta de Serviços)"
+        />
+        <label className="flex items-center gap-1.5 text-xs text-gray-600 cursor-pointer select-none whitespace-nowrap" title="Insere uma linha em branco após este campo">
+          <input type="checkbox" checked={campo.flLinhaBrancoDepois} onChange={toggleBranco} className="w-3.5 h-3.5 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" />
+          Linha em branco depois
+        </label>
+        <button onClick={handleRemove} className="text-gray-300 hover:text-red-500 p-1" title="Remover campo"><Trash2 size={15} /></button>
+      </div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1">
+        <button onClick={() => setSignResultado(cycle(signResultado as 0 | 1 | -1))} className="flex items-center gap-1 text-xs text-gray-800 font-medium" title="Resultado do exercício (total da DRE) como operando">
+          <span className={`inline-flex items-center justify-center w-4 h-4 rounded font-bold ${chip(signResultado as 0 | 1 | -1)}`}>{chipTxt(signResultado as 0 | 1 | -1)}</span>
+          Resultado do Exercício (DRE)
+        </button>
+        <span className="w-full text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">Linhas</span>
+        {classNeOperandos.map(o => {
+          const s = signClassNe(o.id) as 0 | 1 | -1
+          return (
+            <button key={`ne-${o.id}`} onClick={() => setSign('ne', o.id, cycle(s))} className="flex items-center gap-1 text-xs text-gray-700">
+              <span className={`inline-flex items-center justify-center w-4 h-4 rounded font-bold ${chip(s)}`}>{chipTxt(s)}</span>
+              {o.desc}
+            </button>
+          )
+        })}
+        {bpDreOperandos.length > 0 && <span className="w-full text-[10px] font-semibold text-gray-400 uppercase tracking-wider mt-0.5">Linhas de BP/DRE</span>}
+        {bpDreOperandos.map(o => {
+          const s = signBpDre(o.id) as 0 | 1 | -1
+          return (
+            <button key={`bp-${o.id}`} onClick={() => setSign('bpdre', o.id, cycle(s))} className="flex items-center gap-1 text-xs text-gray-700">
+              <span className={`inline-flex items-center justify-center w-4 h-4 rounded font-bold ${chip(s)}`}>{chipTxt(s)}</span>
+              {o.desc}
+            </button>
+          )
+        })}
+        {outrosCampos.length > 0 && <span className="w-full text-[10px] font-semibold text-indigo-400 uppercase tracking-wider mt-0.5">Outros campos calculados</span>}
+        {outrosCampos.map(o => {
+          const s = signCampoRef(o.id) as 0 | 1 | -1
+          return (
+            <button key={`campo-${o.id}`} onClick={() => setSign('campo', o.id, cycle(s))} className="flex items-center gap-1 text-xs text-indigo-700">
+              <span className={`inline-flex items-center justify-center w-4 h-4 rounded font-bold ${chip(s)}`}>{chipTxt(s)}</span>
+              {o.desc}
+            </button>
+          )
+        })}
+        {classNeOperandos.length === 0 && bpDreOperandos.length === 0 && <span className="text-xs text-gray-400">Selecione itens (class_ne ou BP/DRE) acima para usar como operandos.</span>}
+      </div>
     </div>
   )
 }

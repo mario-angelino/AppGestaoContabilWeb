@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, FolderOpen, Pencil, Trash2, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useActivePlan, type PlanoContas } from '../../contexts/ActivePlanContext'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface FormState {
   nome: string
@@ -20,6 +21,7 @@ export default function PlanoContas(): JSX.Element {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { activePlan, setActivePlan } = useActivePlan()
+  const idGrupo = useGrupoId()
 
   const [modal, setModal] = useState<'add' | 'edit' | null>(null)
   const [editing, setEditing] = useState<PlanoContas | null>(null)
@@ -29,11 +31,12 @@ export default function PlanoContas(): JSX.Element {
 
   // ── Fetch ──────────────────────────────────────────────────────────────────
   const { data: planos = [], isLoading } = useQuery({
-    queryKey: ['plano_contas'],
+    queryKey: ['plano_contas', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('plano_contas')
         .select('*')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('dt_criacao', { ascending: false })
       if (error) throw error
       return data as PlanoContas[]
@@ -45,7 +48,8 @@ export default function PlanoContas(): JSX.Element {
     mutationFn: async (values: FormState) => {
       const { error } = await supabase.from('plano_contas').insert({
         nome: values.nome.trim(),
-        descricao: values.descricao.trim() || null
+        descricao: values.descricao.trim() || null,
+        id_grupo_empresarial: idGrupo
       })
       if (error) throw error
     },

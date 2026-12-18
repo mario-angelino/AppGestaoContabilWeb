@@ -1,16 +1,18 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import CrudTable, { type ColDef, type FieldDef } from '../../components/CrudTable'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Empresa {
   id: number
+  cod_erp: number
   abreviacao: string
   razao_social: string
   cnpj: string | null
   fl_controladora: boolean
   fl_controlada: boolean
   fl_ativa: boolean
-  fl_consolida_ebisa: boolean
+  fl_consolida: boolean
 }
 
 function BoolBadge({ value, trueLabel = 'Sim', falseLabel = 'Não' }: { value: boolean; trueLabel?: string; falseLabel?: string }) {
@@ -25,15 +27,22 @@ function BoolBadge({ value, trueLabel = 'Sim', falseLabel = 'Não' }: { value: b
   )
 }
 
+function mensagemErroEmpresa(error: { code?: string; message: string }): string {
+  if (error.code === '23505') return 'Já existe uma empresa com este código ERP neste grupo.'
+  return error.message
+}
+
 export default function Empresas(): JSX.Element {
   const qc = useQueryClient()
+  const idGrupo = useGrupoId()
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ['empresa'],
+    queryKey: ['empresa', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('empresa')
-        .select('id, abreviacao, razao_social, cnpj, fl_controladora, fl_controlada, fl_ativa, fl_consolida_ebisa')
+        .select('id, cod_erp, abreviacao, razao_social, cnpj, fl_controladora, fl_controlada, fl_ativa, fl_consolida')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('abreviacao')
       if (error) throw error
       return data as Empresa[]
@@ -42,8 +51,8 @@ export default function Empresas(): JSX.Element {
 
   const columns: ColDef<Empresa>[] = [
     {
-      header: 'ID',
-      render: (r) => <span className="font-mono text-xs text-gray-500">{r.id}</span>
+      header: 'Código ERP',
+      render: (r) => <span className="font-mono text-xs text-gray-500">{r.cod_erp}</span>
     },
     {
       header: 'Abreviação',
@@ -71,8 +80,8 @@ export default function Empresas(): JSX.Element {
       render: (r) => <BoolBadge value={r.fl_controlada} />
     },
     {
-      header: 'Consolida EBISA',
-      render: (r) => <BoolBadge value={r.fl_consolida_ebisa} />
+      header: 'Consolida',
+      render: (r) => <BoolBadge value={r.fl_consolida} />
     },
     {
       header: 'Ativa',
@@ -82,12 +91,11 @@ export default function Empresas(): JSX.Element {
 
   const fields: FieldDef[] = [
     {
-      name: 'id',
-      label: 'ID (ERP)',
+      name: 'cod_erp',
+      label: 'Código ERP',
       type: 'number',
       required: true,
-      placeholder: 'ex: 101',
-      addOnly: true
+      placeholder: 'ex: 101'
     },
     {
       name: 'abreviacao',
@@ -111,14 +119,14 @@ export default function Empresas(): JSX.Element {
     },
     { name: 'fl_controladora',    label: 'Controladora',    type: 'checkbox' },
     { name: 'fl_controlada',      label: 'Controlada',      type: 'checkbox' },
-    { name: 'fl_consolida_ebisa', label: 'Consolida EBISA', type: 'checkbox' },
+    { name: 'fl_consolida', label: 'Consolida', type: 'checkbox' },
     { name: 'fl_ativa',           label: 'Ativa',           type: 'checkbox' }
   ]
 
   const add = useMutation({
     mutationFn: async (values: Record<string, string | number | boolean | null>) => {
-      const { error } = await supabase.from('empresa').insert(values)
-      if (error) throw new Error(error.message)
+      const { error } = await supabase.from('empresa').insert({ ...values, id_grupo_empresarial: idGrupo })
+      if (error) throw new Error(mensagemErroEmpresa(error))
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['empresa'] })
   })
@@ -126,7 +134,7 @@ export default function Empresas(): JSX.Element {
   const edit = useMutation({
     mutationFn: async ({ id, values }: { id: number; values: Record<string, string | number | boolean | null> }) => {
       const { error } = await supabase.from('empresa').update(values).eq('id', id)
-      if (error) throw new Error(error.message)
+      if (error) throw new Error(mensagemErroEmpresa(error))
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['empresa'] })
   })

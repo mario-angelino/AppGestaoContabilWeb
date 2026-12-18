@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { MESES } from '../../lib/dfUtils'
 import { type DFParams, type PeriodoDF } from '../../lib/dfData'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Empresa {
   id: number
@@ -28,12 +29,15 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
   const [periodo2Id, setPeriodo2Id] = useState<number | null>(null)
   const [periodo1Id, setPeriodo1Id] = useState<number | null>(null)
 
+  const idGrupo = useGrupoId()
+
   const { data: empresas = [] } = useQuery<Empresa[]>({
-    queryKey: ['df_empresas'],
+    queryKey: ['df_empresas', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('empresa')
         .select('id, abreviacao, razao_social, nome_logo')
+        .eq('id_grupo_empresarial', idGrupo)
         .eq('fl_ativa', true)
         .order('abreviacao')
       if (error) throw error

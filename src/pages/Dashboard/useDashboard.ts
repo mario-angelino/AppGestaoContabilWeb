@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 export const MES_ABREV = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez']
 
@@ -34,11 +35,13 @@ interface BpDreLink {
 }
 
 export function useEmpresasAcessiveis() {
+  const idGrupo = useGrupoId()
   return useQuery({
-    queryKey: ['dash_empresas'],
+    queryKey: ['dash_empresas', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('empresa').select('id, abreviacao, razao_social').order('abreviacao')
+        .from('empresa').select('id, abreviacao, razao_social')
+        .eq('id_grupo_empresarial', idGrupo).order('abreviacao')
       if (error) throw error
       return data as Empresa[]
     }

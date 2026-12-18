@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from './contexts/AuthContext'
 import { ActivePlanProvider } from './contexts/ActivePlanContext'
+import { GrupoProvider } from './contexts/GrupoContext'
 import ProtectedRoute from './components/ProtectedRoute'
 import Layout from './components/Layout'
 import Login from './pages/Login'
@@ -27,6 +28,7 @@ function App(): JSX.Element {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <ActivePlanProvider>
+          <GrupoProvider>
           <BrowserRouter>
             <Routes>
               <Route path="/login" element={<Login />} />
@@ -53,6 +55,7 @@ function App(): JSX.Element {
               </Route>
             </Routes>
           </BrowserRouter>
+          </GrupoProvider>
         </ActivePlanProvider>
       </AuthProvider>
     </QueryClientProvider>

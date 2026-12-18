@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, X, Calculator } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Subgrupo {
   id: number
@@ -231,14 +232,16 @@ export default function ClassBpDre(): JSX.Element {
     [subgrupos, modal.vinculos]
   )
 
-  // ── Campos Calculados ─────────────────────────────────────────────────────
+  // ── Campos Calculados (por grupo empresarial; o BP/DRE é global) ──────────
 
+  const idGrupo = useGrupoId()
   const { data: camposList = [] } = useQuery({
-    queryKey: ['df_campo_calculado'],
+    queryKey: ['df_campo_calculado', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('df_campo_calculado')
         .select('id, nome, tipo_df, fl_indentado, df_campo_calculado_operando!id_campo_calculado(id, id_class_bp_dre, id_campo_calculado_ref, sinal)')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('nome')
       if (error) throw error
       return data as unknown as CampoRaw[]
@@ -292,7 +295,7 @@ export default function ClassBpDre(): JSX.Element {
         const { error: delErr } = await supabase.from('df_campo_calculado_operando').delete().eq('id_campo_calculado', campoId)
         if (delErr) throw new Error(delErr.message)
       } else {
-        const { data, error } = await supabase.from('df_campo_calculado').insert({ nome: campoModal.nome.trim(), tipo_df: campoModal.tipoDf, fl_indentado: campoModal.flIndentado }).select('id').single()
+        const { data, error } = await supabase.from('df_campo_calculado').insert({ nome: campoModal.nome.trim(), tipo_df: campoModal.tipoDf, fl_indentado: campoModal.flIndentado, id_grupo_empresarial: idGrupo }).select('id').single()
         if (error) throw new Error(error.message)
         campoId = data.id
       }

@@ -1,4 +1,4 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import {
   BookOpen,
   Calendar,
@@ -15,6 +15,8 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { useActivePlan } from '../contexts/ActivePlanContext'
+import { useGrupo } from '../contexts/GrupoContext'
+import { APP_NAME } from '../lib/appConfig'
 
 interface NavItemProps {
   to: string
@@ -52,14 +54,42 @@ function SectionLabel({ label }: { label: string }): JSX.Element {
 export default function Sidebar(): JSX.Element {
   const { user, signOut } = useAuth()
   const { activePlan } = useActivePlan()
+  const { grupos, grupoAtivo, setGrupoAtivo } = useGrupo()
+  const navigate = useNavigate()
+
+  const handleTrocarGrupo = (id: number) => {
+    if (id === grupoAtivo?.id) return
+    setGrupoAtivo(id)
+    // a tela atual pode estar mostrando um registro do grupo anterior (ex.: itens de um plano)
+    navigate('/dashboard')
+  }
 
   return (
     <aside className="w-60 flex-shrink-0 bg-gray-900 flex flex-col h-screen">
-      {/* Logo */}
+      {/* Logo + grupo ativo */}
       <div className="px-4 py-5 border-b border-gray-800">
         <h1 className="text-sm font-bold text-white leading-tight">
-          Gestão Contábil Ebisa
+          {APP_NAME}
         </h1>
+        {grupos.length > 0 && (
+          <div className="mt-3">
+            <label htmlFor="grupo-ativo" className="block text-xs text-gray-500 mb-1">
+              Grupo empresarial
+            </label>
+            <select
+              id="grupo-ativo"
+              value={grupoAtivo?.id ?? ''}
+              onChange={(e) => handleTrocarGrupo(Number(e.target.value))}
+              className="w-full bg-gray-800 border border-gray-700 text-white text-sm rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              {grupos.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Navigation */}

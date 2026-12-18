@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Upload, ArrowLeft, Download, ChevronLeft, ChevronRight } from 'lucide-react'
 import * as xlsx from 'xlsx'
 import { supabase } from '../../lib/supabase'
+import { useGrupoId } from '../../contexts/GrupoContext'
 import { useActivePlan } from '../../contexts/ActivePlanContext'
 import ImportExcel from './ImportExcel'
 import ClassGrid from './ClassGrid'
@@ -161,6 +162,7 @@ export default function ItensPlano(): JSX.Element {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { activePlan } = useActivePlan()
+  const idGrupo = useGrupoId()
   const planId = Number(id)
 
   const [items, setItems] = useState<PlanItem[]>([])
@@ -274,11 +276,12 @@ export default function ItensPlano(): JSX.Element {
   })
 
   const { data: neOptions = [] } = useQuery({
-    queryKey: ['class_nota_explicativa'],
+    queryKey: ['class_nota_explicativa', idGrupo, 'opcoes'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('class_nota_explicativa')
         .select('id, desc_ne')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('desc_ne')
       if (error) throw error
       return data as ClassNe[]

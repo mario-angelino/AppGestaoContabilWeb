@@ -74,10 +74,11 @@ interface CampoCalculadoRaw {
   df_campo_calculado_operando: { id_class_bp_dre: number | null; id_campo_calculado_ref: number | null; sinal: number }[]
 }
 
-export async function fetchCamposCalculados(): Promise<CampoCalculado[]> {
+export async function fetchCamposCalculados(idGrupo: number): Promise<CampoCalculado[]> {
   const { data, error } = await supabase
     .from('df_campo_calculado')
     .select('id, nome, tipo_df, fl_indentado, df_campo_calculado_operando!id_campo_calculado(id_class_bp_dre, id_campo_calculado_ref, sinal)')
+    .eq('id_grupo_empresarial', idGrupo)
     .order('id')
   if (error) throw error
   const raw = data as unknown as CampoCalculadoRaw[]

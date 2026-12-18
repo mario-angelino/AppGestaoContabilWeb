@@ -315,11 +315,12 @@ export async function setLinhasQuadroLivre(idNota: number, linhas: LinhaLivre[])
   if (bpRows.length > 0) { const { error } = await supabase.from('nota_bpdre_item').insert(bpRows); if (error) throw error }
 }
 
-/** Lista todos os class_nota_explicativa (para o checklist de vínculo). */
-export async function fetchClassNotasExplicativas(): Promise<ClassNotaExplicativaOpt[]> {
+/** Lista os class_nota_explicativa do grupo (para o checklist de vínculo). */
+export async function fetchClassNotasExplicativas(idGrupo: number): Promise<ClassNotaExplicativaOpt[]> {
   const { data, error } = await supabase
     .from('class_nota_explicativa')
     .select('id, desc_ne')
+    .eq('id_grupo_empresarial', idGrupo)
     .order('desc_ne')
   if (error) throw error
   return data as ClassNotaExplicativaOpt[]
@@ -358,11 +359,12 @@ export async function fetchPeriodosDisponiveis(idEmpresa: number): Promise<Perio
 
 export type ClonarNotaResultado = { ok: true; novaId: number } | { ok: false; reason: 'conflict' }
 
-/** Lista as empresas ativas (para "copiar para outra empresa"). */
-export async function fetchEmpresasAtivas(): Promise<EmpresaOpt[]> {
+/** Lista as empresas ativas do grupo (para "copiar para outra empresa"). */
+export async function fetchEmpresasAtivas(idGrupo: number): Promise<EmpresaOpt[]> {
   const { data, error } = await supabase
     .from('empresa')
     .select('id, abreviacao, razao_social')
+    .eq('id_grupo_empresarial', idGrupo)
     .eq('fl_ativa', true)
     .order('abreviacao')
   if (error) throw error
@@ -496,11 +498,12 @@ interface NotaWrapperRaw {
   nota_wrapper_operando: { id_class_nota_explicativa: number; sinal: number }[]
 }
 
-/** Lista todos os wrappers com seus operandos. */
-export async function fetchNotaWrappers(): Promise<NotaWrapper[]> {
+/** Lista os wrappers do grupo com seus operandos. */
+export async function fetchNotaWrappers(idGrupo: number): Promise<NotaWrapper[]> {
   const { data, error } = await supabase
     .from('nota_wrapper')
     .select('id, descricao, nota_wrapper_operando(id_class_nota_explicativa, sinal)')
+    .eq('id_grupo_empresarial', idGrupo)
     .order('descricao')
   if (error) throw error
   const raw = data as unknown as NotaWrapperRaw[]

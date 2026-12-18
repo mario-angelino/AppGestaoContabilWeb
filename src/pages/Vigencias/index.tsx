@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, X, Building2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Empresa {
   id: number
@@ -24,6 +25,7 @@ interface Vigencia {
 
 export default function Vigencias(): JSX.Element {
   const qc = useQueryClient()
+  const idGrupo = useGrupoId()
 
   const [empresaId, setEmpresaId] = useState<number | null>(null)
   const [modalMode, setModalMode] = useState<'new' | 'edit' | null>(null)
@@ -38,11 +40,12 @@ export default function Vigencias(): JSX.Element {
   // ── Queries ────────────────────────────────────────────────────────────────
 
   const { data: empresas = [] } = useQuery({
-    queryKey: ['empresa'],
+    queryKey: ['empresa', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('empresa')
         .select('id, abreviacao, razao_social')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('abreviacao')
       if (error) throw error
       return data as Empresa[]
@@ -64,11 +67,12 @@ export default function Vigencias(): JSX.Element {
   })
 
   const { data: planos = [] } = useQuery({
-    queryKey: ['plano_contas'],
+    queryKey: ['plano_contas', idGrupo, 'nomes'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('plano_contas')
         .select('id, nome')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('nome')
       if (error) throw error
       return data as PlanoContas[]

@@ -4,6 +4,7 @@ import {
   fetchBalanceteItens, fetchPlanoItens, fetchLinks, fetchCamposCalculados,
   type DFParams, type BalanceteItem,
 } from '../../lib/dfData'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 export interface DFsSharedData {
   params: DFParams
@@ -35,6 +36,7 @@ export function DFsProvider({ children }: { children: ReactNode }) {
   const [params, setParamsState] = useState<DFParams | null>(null)
   const [resultado, setResultado] = useState<DFsSharedData | null>(null)
   const [buscando, setBuscando] = useState(false)
+  const idGrupo = useGrupoId()
 
   useEffect(() => {
     setResultado(null)
@@ -48,7 +50,7 @@ export function DFsProvider({ children }: { children: ReactNode }) {
     if (!params?.periodo1) return
     setBuscando(true)
     try {
-      const [links, camposCalculados] = await Promise.all([fetchLinks(), fetchCamposCalculados()])
+      const [links, camposCalculados] = await Promise.all([fetchLinks(), fetchCamposCalculados(idGrupo)])
 
       const [bItemsFinal, planoItensFinal] = await Promise.all([
         fetchBalanceteItens(params.periodo2.balanceteId),

@@ -16,6 +16,7 @@ import {
   type DadosNotaInvest, type NotaInvestWrapper,
 } from '../../lib/notasInvestData'
 import RichTextEditor from '../../components/RichTextEditor'
+import { useGrupoId } from '../../contexts/GrupoContext'
 import NotaInvestView, { TabelaInfo, TabelaMov } from './NotaInvestView'
 
 const MESES_LBL = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
@@ -51,8 +52,9 @@ interface Props {
 export default function NotaInvestEditor({ nota, params, planoItensFinal, bItemsFinal, bItemsInicial }: Props) {
   const qc = useQueryClient()
   const idNota = nota.id
+  const idGrupo = useGrupoId()
 
-  const { data: disponiveis = [] } = useQuery({ queryKey: ['investidas_disponiveis'], queryFn: fetchInvestidasDisponiveis })
+  const { data: disponiveis = [] } = useQuery({ queryKey: ['investidas_disponiveis', idGrupo], queryFn: () => fetchInvestidasDisponiveis(idGrupo) })
   const { data: investidas = [] } = useQuery({ queryKey: ['nota_invest_investidas', idNota], queryFn: () => fetchInvestidas(idNota) })
   const { data: subnotas = [] } = useQuery({ queryKey: ['nota_invest_subnotas', idNota], queryFn: () => fetchSubnotas(idNota) })
 

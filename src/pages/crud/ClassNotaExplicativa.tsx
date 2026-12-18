@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, X, Layers } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { useGrupoId } from '../../contexts/GrupoContext'
 import CrudTable, { type ColDef, type FieldDef } from '../../components/CrudTable'
 
 interface NotaExplicativa {
@@ -53,26 +54,28 @@ const WRAPPER_MODAL_INIT: WrapperModalState = {
 
 export default function ClassNotaExplicativa(): JSX.Element {
   const qc = useQueryClient()
+  const idGrupo = useGrupoId()
   const [showWrappers, setShowWrappers] = useState(false)
   const [wrapperModal, setWrapperModal] = useState<WrapperModalState>(WRAPPER_MODAL_INIT)
   const [deleteWrapperId, setDeleteWrapperId] = useState<number | null>(null)
   const [deletingWrapper, setDeletingWrapper] = useState(false)
 
   const { data = [], isLoading } = useQuery({
-    queryKey: ['class_nota_explicativa'],
+    queryKey: ['class_nota_explicativa', idGrupo],
     queryFn: async () => {
-      const { data, error } = await supabase.from('class_nota_explicativa').select('*').order('desc_ne')
+      const { data, error } = await supabase.from('class_nota_explicativa').select('*').eq('id_grupo_empresarial', idGrupo).order('desc_ne')
       if (error) throw error
       return data as NotaExplicativa[]
     }
   })
 
   const { data: wrappersList = [] } = useQuery({
-    queryKey: ['nota_wrapper'],
+    queryKey: ['nota_wrapper', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('nota_wrapper')
         .select('id, descricao, nota_wrapper_operando(id, id_class_nota_explicativa, sinal)')
+        .eq('id_grupo_empresarial', idGrupo)
         .order('descricao')
       if (error) throw error
       return data as unknown as WrapperRaw[]
@@ -81,7 +84,7 @@ export default function ClassNotaExplicativa(): JSX.Element {
 
   const add = useMutation({
     mutationFn: async (values: Record<string, string | number | boolean | null>) => {
-      const { error } = await supabase.from('class_nota_explicativa').insert(values)
+      const { error } = await supabase.from('class_nota_explicativa').insert({ ...values, id_grupo_empresarial: idGrupo })
       if (error) throw new Error(error.message)
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['class_nota_explicativa'] })
@@ -143,7 +146,7 @@ export default function ClassNotaExplicativa(): JSX.Element {
         const { error: delErr } = await supabase.from('nota_wrapper_operando').delete().eq('id_nota_wrapper', varId)
         if (delErr) throw new Error(delErr.message)
       } else {
-        const { data: ins, error } = await supabase.from('nota_wrapper').insert({ descricao: wrapperModal.descricao.trim() }).select('id').single()
+        const { data: ins, error } = await supabase.from('nota_wrapper').insert({ descricao: wrapperModal.descricao.trim(), id_grupo_empresarial: idGrupo }).select('id').single()
         if (error) throw new Error(error.message)
         varId = ins.id
       }

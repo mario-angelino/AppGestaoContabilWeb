@@ -1,9 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { getLogoUrl } from '../lib/logoUtils'
-
-const logoEbisa = getLogoUrl('LOGO_EBISA_ENGENHARIA.png')
+import { APP_NAME } from '../lib/appConfig'
 
 export default function Login(): JSX.Element {
   const { user, signIn } = useAuth()
@@ -34,12 +32,7 @@ export default function Login(): JSX.Element {
     <div className="min-h-screen bg-gray-100 flex items-center justify-center">
       <div className="bg-white rounded-2xl shadow-lg p-10 w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center">
-          <img
-            src={logoEbisa}
-            alt="Logo EBISA Engenharia"
-            className="h-20 mb-5 object-contain"
-          />
-          <h1 className="text-xl font-bold text-gray-900 text-center">Gestão Contábil - GRUPO EBISA</h1>
+          <h1 className="text-xl font-bold text-gray-900 text-center">{APP_NAME}</h1>
           <p className="text-sm text-gray-500 mt-1">Faça login para continuar</p>
         </div>
 

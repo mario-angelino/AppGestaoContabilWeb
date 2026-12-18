@@ -23,6 +23,7 @@ import RichTextEditor from '../../components/RichTextEditor'
 import NotaInvestEditor from './NotaInvestEditor'
 import NotaPlEditor from './NotaPlEditor'
 import { useDFsContext } from './DFsContext'
+import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Resultado {
   params: DFParams
@@ -60,6 +61,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   const ano = params.periodo2.ano
   const mes = params.periodo2.mes
   const queryClient = useQueryClient()
+  const idGrupo = useGrupoId()
 
   const { data: notas = [], isLoading: loadingNotas } = useQuery({
     queryKey: ['notas_explicativas', idEmpresa, ano, mes],
@@ -74,8 +76,8 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   })
 
   const { data: classNotas = [] } = useQuery({
-    queryKey: ['class_notas_explicativas'],
-    queryFn: fetchClassNotasExplicativas,
+    queryKey: ['class_notas_explicativas', idGrupo],
+    queryFn: () => fetchClassNotasExplicativas(idGrupo),
   })
 
   const { data: classBpDres = [] } = useQuery({
@@ -89,8 +91,8 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   })
 
   const { data: wrappers = [] } = useQuery({
-    queryKey: ['nota_wrapper'],
-    queryFn: fetchNotaWrappers,
+    queryKey: ['nota_wrapper', idGrupo],
+    queryFn: () => fetchNotaWrappers(idGrupo),
   })
 
   const { data: wrapperSelBatch = [] } = useQuery({
@@ -604,10 +606,11 @@ function CopiarParaEmpresaButton({ nota, idEmpresaAtual, onDone }: {
   const [periodoSel, setPeriodoSel] = useState('')
   const [copiando, setCopiando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
+  const idGrupo = useGrupoId()
 
   const { data: empresas = [] } = useQuery({
-    queryKey: ['empresas_ativas'],
-    queryFn: fetchEmpresasAtivas,
+    queryKey: ['empresas_ativas', idGrupo],
+    queryFn: () => fetchEmpresasAtivas(idGrupo),
     enabled: aberto,
   })
 

@@ -23,6 +23,7 @@ export type Database = {
           user_importacao: string | null
           vigencia_id: number
         }
+        ComputedFields: never
         Insert: {
           ano: number
           dt_importacao?: string | null
@@ -82,6 +83,7 @@ export type Database = {
           val_credito: number
           val_debito: number
         }
+        ComputedFields: never
         Insert: {
           balancete_id: number
           conta: string
@@ -134,6 +136,7 @@ export type Database = {
           desc_bp_dre: string
           id: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           desc_bp_dre: string
@@ -153,6 +156,7 @@ export type Database = {
           id_class_subgrupo: number
           indice: number | null
         }
+        ComputedFields: never
         Insert: {
           id?: number
           id_class_bp_dre: number
@@ -202,6 +206,7 @@ export type Database = {
           desc_grupo: string
           id: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           desc_grupo: string
@@ -219,18 +224,30 @@ export type Database = {
           created_at: string
           desc_ne: string
           id: number
+          id_grupo_empresarial: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           desc_ne: string
           id?: number
+          id_grupo_empresarial?: number
         }
         Update: {
           created_at?: string
           desc_ne?: string
           id?: number
+          id_grupo_empresarial?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "class_nota_explicativa_id_grupo_empresarial_fkey"
+            columns: ["id_grupo_empresarial"]
+            isOneToOne: false
+            referencedRelation: "grupo_empresarial"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       class_papel_trabalho: {
         Row: {
@@ -239,6 +256,7 @@ export type Database = {
           id: number
           sigla_papel: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           desc_papel: string
@@ -261,6 +279,7 @@ export type Database = {
           id_class_grupo: number
           sigla_subgrupo: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           desc_subgrupo: string
@@ -297,13 +316,16 @@ export type Database = {
           created_at: string | null
           fl_indentado: boolean
           id: number
+          id_grupo_empresarial: number
           nome: string
           tipo_df: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           fl_indentado?: boolean
           id?: number
+          id_grupo_empresarial?: number
           nome: string
           tipo_df: string
         }
@@ -311,10 +333,19 @@ export type Database = {
           created_at?: string | null
           fl_indentado?: boolean
           id?: number
+          id_grupo_empresarial?: number
           nome?: string
           tipo_df?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "df_campo_calculado_id_grupo_empresarial_fkey"
+            columns: ["id_grupo_empresarial"]
+            isOneToOne: false
+            referencedRelation: "grupo_empresarial"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       df_campo_calculado_operando: {
         Row: {
@@ -324,6 +355,7 @@ export type Database = {
           id_class_bp_dre: number | null
           sinal: number
         }
+        ComputedFields: never
         Insert: {
           id?: number
           id_campo_calculado: number
@@ -373,38 +405,78 @@ export type Database = {
         Row: {
           abreviacao: string
           cnpj: string | null
+          cod_erp: number
           dt_cadastro: string | null
           fl_ativa: boolean | null
           fl_consolida_ebisa: boolean | null
           fl_controlada: boolean | null
           fl_controladora: boolean | null
           id: number
+          id_grupo_empresarial: number
           nome_logo: string | null
           razao_social: string
         }
+        ComputedFields: never
         Insert: {
           abreviacao: string
           cnpj?: string | null
+          cod_erp: number
           dt_cadastro?: string | null
           fl_ativa?: boolean | null
           fl_consolida_ebisa?: boolean | null
           fl_controlada?: boolean | null
           fl_controladora?: boolean | null
           id?: number
+          id_grupo_empresarial?: number
           nome_logo?: string | null
           razao_social: string
         }
         Update: {
           abreviacao?: string
           cnpj?: string | null
+          cod_erp?: number
           dt_cadastro?: string | null
           fl_ativa?: boolean | null
           fl_consolida_ebisa?: boolean | null
           fl_controlada?: boolean | null
           fl_controladora?: boolean | null
           id?: number
+          id_grupo_empresarial?: number
           nome_logo?: string | null
           razao_social?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "empresa_id_grupo_empresarial_fkey"
+            columns: ["id_grupo_empresarial"]
+            isOneToOne: false
+            referencedRelation: "grupo_empresarial"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      grupo_empresarial: {
+        Row: {
+          created_at: string | null
+          fl_ativo: boolean
+          id: number
+          nome: string
+          nome_logo: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          fl_ativo?: boolean
+          id?: number
+          nome: string
+          nome_logo?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          fl_ativo?: boolean
+          id?: number
+          nome?: string
+          nome_logo?: string | null
         }
         Relationships: []
       }
@@ -416,6 +488,7 @@ export type Database = {
           id_nota_explicativa_bp_dre: number
           ordem: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -464,6 +537,7 @@ export type Database = {
           ordem: number | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           descricao: string
@@ -503,6 +577,7 @@ export type Database = {
           id_nota_campo_ref: number | null
           sinal: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           fl_resultado_exercicio?: boolean
@@ -586,6 +661,7 @@ export type Database = {
           titulo: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           ano: number
           created_at?: string | null
@@ -673,6 +749,7 @@ export type Database = {
           id_nota_explicativa_bp_dre: number
           ordem: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -718,6 +795,7 @@ export type Database = {
           id_nota_explicativa_bp_dre: number
           id_nota_wrapper: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -754,6 +832,7 @@ export type Database = {
           id_nota_explicativa_bp_dre: number
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id_campo_receita_liquida?: number | null
@@ -791,6 +870,7 @@ export type Database = {
           id_nota_invest_investida: number
           lado: string
         }
+        ComputedFields: never
         Insert: {
           conta: string
           created_at?: string | null
@@ -823,6 +903,7 @@ export type Database = {
           id_nota_explicativa_bp_dre: number
           ordem: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -887,6 +968,7 @@ export type Database = {
           titulo: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -930,6 +1012,7 @@ export type Database = {
           updated_at: string | null
           valor: number
         }
+        ComputedFields: never
         Insert: {
           ano: number
           created_at?: string | null
@@ -968,6 +1051,7 @@ export type Database = {
           id_nota_invest_subnota: number
           ordem: number | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           descricao: string
@@ -998,6 +1082,7 @@ export type Database = {
           id_nota_invest_investida: number
           id_nota_invest_wrapper: number
         }
+        ComputedFields: never
         Insert: {
           id?: number
           id_nota_invest_investida: number
@@ -1032,6 +1117,7 @@ export type Database = {
           id_nota_explicativa_bp_dre: number
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id_class_ref_capital?: number | null
@@ -1079,6 +1165,7 @@ export type Database = {
           quotas: number
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           conta: string
           created_at?: string | null
@@ -1121,6 +1208,7 @@ export type Database = {
           titulo: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: number
@@ -1158,18 +1246,30 @@ export type Database = {
           created_at: string | null
           descricao: string
           id: number
+          id_grupo_empresarial: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           descricao: string
           id?: number
+          id_grupo_empresarial?: number
         }
         Update: {
           created_at?: string | null
           descricao?: string
           id?: number
+          id_grupo_empresarial?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "nota_wrapper_id_grupo_empresarial_fkey"
+            columns: ["id_grupo_empresarial"]
+            isOneToOne: false
+            referencedRelation: "grupo_empresarial"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       nota_wrapper_operando: {
         Row: {
@@ -1178,6 +1278,7 @@ export type Database = {
           id_nota_wrapper: number
           sinal: number
         }
+        ComputedFields: never
         Insert: {
           id?: number
           id_class_nota_explicativa: number
@@ -1222,6 +1323,7 @@ export type Database = {
           id_conta_grupo: number
           sigla_natureza: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           desc_natureza?: string | null
@@ -1243,21 +1345,33 @@ export type Database = {
           descricao: string | null
           dt_criacao: string | null
           id: number
+          id_grupo_empresarial: number
           nome: string
         }
+        ComputedFields: never
         Insert: {
           descricao?: string | null
           dt_criacao?: string | null
           id?: number
+          id_grupo_empresarial?: number
           nome: string
         }
         Update: {
           descricao?: string | null
           dt_criacao?: string | null
           id?: number
+          id_grupo_empresarial?: number
           nome?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "plano_contas_id_grupo_empresarial_fkey"
+            columns: ["id_grupo_empresarial"]
+            isOneToOne: false
+            referencedRelation: "grupo_empresarial"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       plano_contas_itens: {
         Row: {
@@ -1272,6 +1386,7 @@ export type Database = {
           id_plano_contas: number
           reduzido: number
         }
+        ComputedFields: never
         Insert: {
           conta: string
           desc_conta: string
@@ -1377,6 +1492,7 @@ export type Database = {
           id: number
           plano_contas_id: number
         }
+        ComputedFields: never
         Insert: {
           ano_vigencia: number
           created_at?: string | null
@@ -1436,12 +1552,50 @@ export type Database = {
           },
         ]
       }
+      user_grupo: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_grupo_empresarial: number
+          id_user: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_grupo_empresarial: number
+          id_user: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_grupo_empresarial?: number
+          id_user?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "user_grupo_id_grupo_empresarial_fkey"
+            columns: ["id_grupo_empresarial"]
+            isOneToOne: false
+            referencedRelation: "grupo_empresarial"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_grupo_id_user_fkey"
+            columns: ["id_user"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_perfil: {
         Row: {
           id: number
           id_empresa: number
           id_user: string
         }
+        ComputedFields: never
         Insert: {
           id?: number
           id_empresa: number
@@ -1497,6 +1651,7 @@ export type Database = {
           id: string
           nome: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           email?: string | null
@@ -1530,6 +1685,7 @@ export type Database = {
           val_credito: number | null
           val_debito: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "plano_contas_vigencia_empresa_id_fkey"
@@ -1575,6 +1731,7 @@ export type Database = {
           user_importacao: string | null
           vigencia_id: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "plano_contas_vigencia_plano_contas_id_fkey"
@@ -1603,6 +1760,7 @@ export type Database = {
           plano_contas_id: number | null
           vigencia_id: number | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "plano_contas_vigencia_plano_contas_id_fkey"
@@ -1653,11 +1811,18 @@ export type Database = {
           subgrupo_id: number | null
           vigencia_id: number | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
     Functions: {
-      [_ in never]: never
+      fn_grupo_class_ne: { Args: { p_id: number }; Returns: number }
+      fn_grupo_df_campo: { Args: { p_id: number }; Returns: number }
+      fn_grupo_empresa: { Args: { p_id: number }; Returns: number }
+      fn_grupo_nota: { Args: { p_id: number }; Returns: number }
+      fn_grupo_nota_wrapper: { Args: { p_id: number }; Returns: number }
+      fn_grupo_plano: { Args: { p_id: number }; Returns: number }
+      fn_grupos_usuario: { Args: Record<PropertyKey, never>; Returns: number[] }
     }
     Enums: {
       [_ in never]: never
@@ -1676,12 +1841,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1705,11 +1870,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1730,11 +1895,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1755,11 +1920,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1772,11 +1937,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

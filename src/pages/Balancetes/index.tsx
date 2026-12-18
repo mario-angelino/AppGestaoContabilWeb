@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Upload, Trash2, Eye, X, Building2, AlertTriangle, CheckCircle, CheckSquare, ArrowUpDown, ListChecks, PackageSearch, Plus } from 'lucide-react'
 import * as XLSX from 'xlsx'
 import { supabase } from '../../lib/supabase'
+import { useGrupoId } from '../../contexts/GrupoContext'
 import { useAuth } from '../../contexts/AuthContext'
 import { pickExcelFile, pickCSVFile } from '../../lib/fileUtils'
 import { calcularDF, isAtivoSg, isPLSg, type SubgrupoVal, type BpDreSubgrupoLink, type PlanoItem, type GrupoVal } from '../../lib/dfUtils'
@@ -1335,6 +1336,7 @@ function ContasAusentesModal({
   onClose: () => void
 }) {
   const qc = useQueryClient()
+  const idGrupo = useGrupoId()
   const [rowClasses, setRowClasses] = useState<Map<string, RowClassState>>(new Map())
   const [savingRows, setSavingRows] = useState<Set<string>>(new Set())
   const [savedRows, setSavedRows] = useState<Set<string>>(new Set())
@@ -1395,10 +1397,11 @@ function ContasAusentesModal({
   })
 
   const { data: notasExp = [] as NeOption[] } = useQuery({
-    queryKey: ['class_nota_explicativa'],
+    queryKey: ['class_nota_explicativa', idGrupo, 'opcoes'],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from('class_nota_explicativa').select('id, desc_ne').order('desc_ne')
+        .from('class_nota_explicativa').select('id, desc_ne')
+        .eq('id_grupo_empresarial', idGrupo).order('desc_ne')
       if (error) throw error
       return data as NeOption[]
     }
@@ -1629,6 +1632,7 @@ function ContasAusentesModal({
 
 export default function Balancetes(): JSX.Element {
   const qc = useQueryClient()
+  const idGrupo = useGrupoId()
 
   const [vigenciaId, setVigenciaId] = useState<number | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -1642,11 +1646,12 @@ export default function Balancetes(): JSX.Element {
   // ── Queries ──────────────────────────────────────────────────────────────
 
   const { data: vigencias = [] } = useQuery({
-    queryKey: ['plano_contas_vigencia_lista'],
+    queryKey: ['plano_contas_vigencia_lista', idGrupo],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('plano_contas_vigencia')
-        .select('id, ano_vigencia, empresa(id, abreviacao), plano_contas(id, nome)')
+        .select('id, ano_vigencia, empresa!inner(id, abreviacao), plano_contas(id, nome)')
+        .eq('empresa.id_grupo_empresarial', idGrupo)
       if (error) throw error
       return (data as unknown as Vigencia[]).sort((a, b) => {
         const cmp = a.empresa.abreviacao.localeCompare(b.empresa.abreviacao, 'pt-BR')

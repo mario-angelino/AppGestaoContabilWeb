@@ -22,6 +22,28 @@ function openFilePicker(accept: string): Promise<ArrayBuffer | null> {
   })
 }
 
+/** Como openFilePicker, mas devolve também o nome do arquivo escolhido. */
+export function pickFileWithName(accept: string): Promise<{ buf: ArrayBuffer; name: string } | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = accept
+    input.style.display = 'none'
+    document.body.appendChild(input)
+
+    input.onchange = () => {
+      const file = input.files?.[0]
+      document.body.removeChild(input)
+      if (!file) { resolve(null); return }
+      file.arrayBuffer().then((buf) => resolve({ buf, name: file.name }), () => resolve(null))
+    }
+
+    input.oncancel = () => { document.body.removeChild(input); resolve(null) }
+
+    input.click()
+  })
+}
+
 export function pickExcelFile(): Promise<ArrayBuffer | null> {
   return openFilePicker('.xlsx,.xls')
 }

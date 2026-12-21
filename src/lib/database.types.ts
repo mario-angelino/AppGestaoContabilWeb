@@ -130,6 +130,44 @@ export type Database = {
           },
         ]
       }
+      bkp_class_papel_trabalho_20261218: {
+        Row: {
+          created_at: string | null
+          desc_papel: string | null
+          id: number | null
+          sigla_papel: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          desc_papel?: string | null
+          id?: number | null
+          sigla_papel?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          desc_papel?: string | null
+          id?: number | null
+          sigla_papel?: string | null
+        }
+        Relationships: []
+      }
+      bkp_plano_contas_itens_papel_20261218: {
+        Row: {
+          id: number | null
+          id_class_papel_trabalho: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          id?: number | null
+          id_class_papel_trabalho?: number | null
+        }
+        Update: {
+          id?: number | null
+          id_class_papel_trabalho?: number | null
+        }
+        Relationships: []
+      }
       class_bp_dre: {
         Row: {
           created_at: string
@@ -231,7 +269,7 @@ export type Database = {
           created_at?: string
           desc_ne: string
           id?: number
-          id_grupo_empresarial?: number
+          id_grupo_empresarial: number
         }
         Update: {
           created_at?: string
@@ -325,7 +363,7 @@ export type Database = {
           created_at?: string | null
           fl_indentado?: boolean
           id?: number
-          id_grupo_empresarial?: number
+          id_grupo_empresarial: number
           nome: string
           tipo_df: string
         }
@@ -408,7 +446,7 @@ export type Database = {
           cod_erp: number
           dt_cadastro: string | null
           fl_ativa: boolean | null
-          fl_consolida_ebisa: boolean | null
+          fl_consolida: boolean | null
           fl_controlada: boolean | null
           fl_controladora: boolean | null
           id: number
@@ -423,11 +461,11 @@ export type Database = {
           cod_erp: number
           dt_cadastro?: string | null
           fl_ativa?: boolean | null
-          fl_consolida_ebisa?: boolean | null
+          fl_consolida?: boolean | null
           fl_controlada?: boolean | null
           fl_controladora?: boolean | null
           id?: number
-          id_grupo_empresarial?: number
+          id_grupo_empresarial: number
           nome_logo?: string | null
           razao_social: string
         }
@@ -437,7 +475,7 @@ export type Database = {
           cod_erp?: number
           dt_cadastro?: string | null
           fl_ativa?: boolean | null
-          fl_consolida_ebisa?: boolean | null
+          fl_consolida?: boolean | null
           fl_controlada?: boolean | null
           fl_controladora?: boolean | null
           id?: number
@@ -459,6 +497,7 @@ export type Database = {
         Row: {
           created_at: string | null
           fl_ativo: boolean
+          formatos_balancete: string[] | null
           id: number
           nome: string
           nome_logo: string | null
@@ -467,6 +506,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           fl_ativo?: boolean
+          formatos_balancete?: string[] | null
           id?: number
           nome: string
           nome_logo?: string | null
@@ -474,6 +514,7 @@ export type Database = {
         Update: {
           created_at?: string | null
           fl_ativo?: boolean
+          formatos_balancete?: string[] | null
           id?: number
           nome?: string
           nome_logo?: string | null
@@ -1253,7 +1294,7 @@ export type Database = {
           created_at?: string | null
           descricao: string
           id?: number
-          id_grupo_empresarial?: number
+          id_grupo_empresarial: number
         }
         Update: {
           created_at?: string | null
@@ -1353,7 +1394,7 @@ export type Database = {
           descricao?: string | null
           dt_criacao?: string | null
           id?: number
-          id_grupo_empresarial?: number
+          id_grupo_empresarial: number
           nome: string
         }
         Update: {

@@ -2,11 +2,11 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Upload, Trash2, Eye, X, Building2, AlertTriangle, CheckCircle, CheckSquare, ArrowUpDown, ListChecks, PackageSearch, Plus } from 'lucide-react'
-import * as XLSX from 'xlsx'
 import { supabase } from '../../lib/supabase'
 import { useGrupoId } from '../../contexts/GrupoContext'
 import { useAuth } from '../../contexts/AuthContext'
-import { pickExcelFile, pickCSVFile } from '../../lib/fileUtils'
+import { pickFileWithName } from '../../lib/fileUtils'
+import { FORMATOS, resolverFormatos, diferencaFechamento, arquivoPareceDaEmpresa, ajustarAoPlano, type PlanoChave, type FormatoBalancete, type ParsedRow } from '../../lib/balanceteParsers'
 import { calcularDF, isAtivoSg, isPLSg, type SubgrupoVal, type BpDreSubgrupoLink, type PlanoItem, type GrupoVal } from '../../lib/dfUtils'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -14,7 +14,7 @@ import { calcularDF, isAtivoSg, isPLSg, type SubgrupoVal, type BpDreSubgrupoLink
 interface Vigencia {
   id: number
   ano_vigencia: number
-  empresa: { id: number; abreviacao: string }
+  empresa: { id: number; abreviacao: string; cod_erp: number | null }
   plano_contas: { id: number; nome: string }
 }
 
@@ -25,16 +25,6 @@ interface Balancete {
   ano: number
   dt_importacao: string | null
   user_importacao: string | null
-}
-
-interface ParsedRow {
-  conta: string
-  reduzido: number
-  descricao: string
-  saldo_anterior: number
-  val_debito: number
-  val_credito: number
-  saldo_atual: number
 }
 
 interface BalanceteItem extends ParsedRow {
@@ -57,184 +47,8 @@ function mesLabel(mes: number): string {
   return `${String(mes).padStart(2, '0')} - ${mesNome(mes)}`
 }
 
-function parseBR(s: string): number {
-  return parseFloat(s.trim().replace(/\./g, '').replace(',', '.')) || 0
-}
-
-// Aplica sinal correto ao saldo conforme natureza da conta vs natureza do balancete.
-// Conta 1 (Ativo): natureza devedora — D=positivo, C=negativo.
-// Demais (2, 3, 4, 5, 6... — Passivo, PL, DRE): C=positivo, D=negativo.
-function aplicarSinal(saldo: number, conta: string, natureza: string): number {
-  const primeiro = conta.trim().charAt(0)
-  const nat = natureza.toUpperCase().trim()
-  if (primeiro === '1') {
-    return nat === 'D' ? Math.abs(saldo) : -Math.abs(saldo)
-  }
-  return nat === 'C' ? Math.abs(saldo) : -Math.abs(saldo)
-}
-
 function fmtBR(v: number): string {
   return v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-}
-
-function parseCSV(buf: ArrayBuffer): { mes: number | null; ano: number | null; rows: ParsedRow[] } {
-  const text = new TextDecoder('windows-1252').decode(new Uint8Array(buf))
-  const lines = text.split(/\r?\n/)
-
-  let mes: number | null = null
-  let ano: number | null = null
-
-  // Period is on line index 4, field index 3: "01/01/2025 a 31/01/2025"
-  if (lines[4]) {
-    const fields = lines[4].split(';').map((f) => f.replace(/^"|"$/g, '').trim())
-    const m = fields[3]?.match(/\d{2}\/(\d{2})\/(\d{4})/)
-    if (m) { mes = parseInt(m[1], 10); ano = parseInt(m[2], 10) }
-  }
-
-  const rows: ParsedRow[] = []
-  for (const line of lines.slice(7)) {
-    if (!line.trim() || line.trim() === '""') continue
-    const f = line.split(';').map((v) => v.replace(/^"|"$/g, '').trim())
-    if (f.length < 8 || !f[0]) continue
-    const reduzido = parseInt(f[1], 10)
-    if (!f[0] || isNaN(reduzido)) continue
-    const naturezaAnt = f[4]?.trim() ?? ''
-    const naturezaAtual = f[8]?.trim() ?? ''
-    const saldoAnt = parseBR(f[3])
-    const saldoAtual = parseBR(f[7])
-    rows.push({
-      conta: f[0],
-      reduzido,
-      descricao: f[2] || '',
-      saldo_anterior: naturezaAnt ? aplicarSinal(saldoAnt, f[0], naturezaAnt) : saldoAnt,
-      val_debito: parseBR(f[5]),
-      val_credito: parseBR(f[6]),
-      saldo_atual: naturezaAtual ? aplicarSinal(saldoAtual, f[0], naturezaAtual) : saldoAtual,
-    })
-  }
-
-  return { mes, ano, rows }
-}
-
-function parseCSVAjax(buf: ArrayBuffer): { mes: number | null; ano: number | null; rows: ParsedRow[] } {
-  const text = new TextDecoder('windows-1252').decode(new Uint8Array(buf))
-  const lines = text.split(/\r?\n/)
-
-  let mes: number | null = null
-  let ano: number | null = null
-
-  // Period is on line index 2, field index 1: "01/01/2025 - 31/01/2025"
-  if (lines[2]) {
-    const fields = lines[2].split(';').map((f) => f.replace(/^"|"$/g, '').trim())
-    const m = fields[1]?.match(/\d{2}\/(\d{2})\/(\d{4})/)
-    if (m) { mes = parseInt(m[1], 10); ano = parseInt(m[2], 10) }
-  }
-
-  // Saldo field has the nature suffix merged into the value: "25.508.478,58d" or "259.011,50c"
-  function parseSaldoAjax(raw: string): { value: number; natureza: string } {
-    const s = raw.trim()
-    const last = s.slice(-1).toLowerCase()
-    if (last === 'd' || last === 'c') {
-      return { value: parseBR(s.slice(0, -1)), natureza: last.toUpperCase() }
-    }
-    return { value: parseBR(s), natureza: '' }
-  }
-
-  const rows: ParsedRow[] = []
-  for (const line of lines.slice(7)) {
-    if (!line.trim()) continue
-    const f = line.split(';').map((v) => v.replace(/^"|"$/g, '').trim())
-    if (f.length < 13 || !f[0] || !f[1]) continue
-    const reduzido = parseInt(f[0], 10)
-    if (isNaN(reduzido)) continue
-    const conta = f[1]
-    const saldoAnt = parseSaldoAjax(f[6])
-    const saldoAtual = parseSaldoAjax(f[12])
-    rows.push({
-      conta,
-      reduzido,
-      descricao: f[3] || '',
-      saldo_anterior: saldoAnt.natureza ? aplicarSinal(saldoAnt.value, conta, saldoAnt.natureza) : saldoAnt.value,
-      val_debito: parseBR(f[8]),
-      val_credito: parseBR(f[10]),
-      saldo_atual: saldoAtual.natureza ? aplicarSinal(saldoAtual.value, conta, saldoAtual.natureza) : saldoAtual.value,
-    })
-  }
-
-  return { mes, ano, rows }
-}
-
-function parseXLS(buf: ArrayBuffer): { mes: number | null; ano: number | null; rows: ParsedRow[] } {
-  const wb = XLSX.read(new Uint8Array(buf), { type: 'array' })
-  const sheetName = wb.SheetNames.includes('Balancete') ? 'Balancete' : wb.SheetNames[0]
-  const ws = wb.Sheets[sheetName]
-  const data = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' }) as unknown[][]
-
-  let mes: number | null = null
-  let ano: number | null = null
-
-  // Period on row index 2 (row 3), col index 1: "01/11/2025 - 30/11/2025"
-  const periodoCell = String((data[2] as unknown[])?.[1] ?? '')
-  const m = periodoCell.match(/\d{2}\/(\d{2})\/(\d{4})/)
-  if (m) { mes = parseInt(m[1], 10); ano = parseInt(m[2], 10) }
-
-  const rows: ParsedRow[] = []
-  // Data rows start at index 7 (row 8 in spreadsheet)
-  for (const row of data.slice(7) as unknown[][]) {
-    const reduzido = Number(row[0])
-    const conta = String(row[1] ?? '').trim()
-    if (!conta || isNaN(reduzido) || reduzido === 0) continue
-    // Accounts starting with "1" (Ativo) keep the sign; all others are inverted
-    const sinal = conta.charAt(0) === '1' ? 1 : -1
-    rows.push({
-      conta,
-      reduzido,
-      descricao: String(row[3] ?? '').trim(),
-      saldo_anterior: (Number(row[5]) || 0) * sinal,
-      val_debito: Number(row[6]) || 0,
-      val_credito: Number(row[7]) || 0,
-      saldo_atual: (Number(row[9]) || 0) * sinal,
-    })
-  }
-
-  return { mes, ano, rows }
-}
-
-function parseXLSAccion(buf: ArrayBuffer): { mes: number | null; ano: number | null; rows: ParsedRow[] } {
-  const wb = XLSX.read(new Uint8Array(buf), { type: 'array' })
-  const sheetName = wb.SheetNames.includes('Relatório') ? 'Relatório' : wb.SheetNames[0]
-  const ws = wb.Sheets[sheetName]
-  const data = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' }) as unknown[][]
-
-  let mes: number | null = null
-  let ano: number | null = null
-
-  // Period on row 4, col 22: "01/01/2025 a 31/01/2025"
-  const periodoCell = String((data[4] as unknown[])?.[22] ?? '')
-  const m = periodoCell.match(/\d{2}\/(\d{2})\/(\d{4})/)
-  if (m) { mes = parseInt(m[1], 10); ano = parseInt(m[2], 10) }
-
-  const rows: ParsedRow[] = []
-  for (const row of data.slice(7) as unknown[][]) {
-    const conta = String(row[0] ?? '').trim()
-    const reduzido = Number(row[3])
-    if (!conta || isNaN(reduzido) || reduzido === 0) continue
-    const naturezaAnt = String(row[12] ?? '').trim()
-    const naturezaAtual = String(row[24] ?? '').trim()
-    const saldoAnt = Number(row[10]) || 0
-    const saldoAtual = Number(row[22]) || 0
-    rows.push({
-      conta,
-      reduzido,
-      descricao: String(row[4] ?? '').trim(),
-      saldo_anterior: naturezaAnt ? aplicarSinal(saldoAnt, conta, naturezaAnt) : saldoAnt,
-      val_debito: Number(row[13]) || 0,
-      val_credito: Number(row[19]) || 0,
-      saldo_atual: naturezaAtual ? aplicarSinal(saldoAtual, conta, naturezaAtual) : saldoAtual,
-    })
-  }
-
-  return { mes, ano, rows }
 }
 
 // ── Items viewer modal ─────────────────────────────────────────────────────
@@ -388,17 +202,23 @@ function ItemsModal({
 
 type ImportStep = 'idle' | 'preview' | 'importing' | 'done'
 
+const TAMANHO_MAX_ARQUIVO = 20 * 1024 * 1024 // 20 MB — balancetes reais têm < 1 MB
+
 function ImportModal({
   vigencia,
   balancetes,
+  formatos,
   onClose,
 }: {
   vigencia: Vigencia
   balancetes: Balancete[]
+  formatos: FormatoBalancete[]
   onClose: (imported: boolean) => void
 }) {
   const [step, setStep] = useState<ImportStep>('idle')
   const [rows, setRows] = useState<ParsedRow[]>([])
+  const [formato, setFormato] = useState<FormatoBalancete | null>(null)
+  const [nomeArquivo, setNomeArquivo] = useState('')
   const [detectedMes, setDetectedMes] = useState<number | null>(null)
   const [detectedAno, setDetectedAno] = useState<number | null>(null)
   const [loading, setLoading] = useState(false)
@@ -407,23 +227,72 @@ function ImportModal({
 
   const { user } = useAuth()
 
+  const periodoManual = formato !== null && !FORMATOS[formato].periodoNoArquivo
+  const anoValido = detectedAno !== null && detectedAno >= 2000 && detectedAno <= 2100
+  const periodoOk = detectedMes !== null && detectedMes >= 1 && detectedMes <= 12 && anoValido
+
   const existingBalancete = useMemo(
     () => balancetes.find((b) => b.mes === detectedMes && b.ano === detectedAno) ?? null,
     [balancetes, detectedMes, detectedAno]
   )
 
-  const handleSelectWith = async (picker: () => Promise<ArrayBuffer | null>, parser: (buf: ArrayBuffer) => { mes: number | null; ano: number | null; rows: ParsedRow[] }) => {
+  // Conferências só para formatos sem empresa/período no arquivo
+  const difFechamento = useMemo(() => (periodoManual ? diferencaFechamento(rows) : null), [periodoManual, rows])
+
+  // Formatos sem reduzido (período manual): conta/reduzido vêm do plano da vigência
+  const { data: planoChaves, isLoading: loadingPlano, error: erroPlano } = useQuery({
+    queryKey: ['plano_contas_itens_ajuste', vigencia.plano_contas.id],
+    enabled: periodoManual,
+    queryFn: async () => {
+      const PAGE = 1000
+      const all: PlanoChave[] = []
+      for (let from = 0; ; from += PAGE) {
+        const { data, error } = await supabase
+          .from('plano_contas_itens')
+          .select('conta, reduzido, desc_conta')
+          .eq('id_plano_contas', vigencia.plano_contas.id)
+          .order('id')
+          .range(from, from + PAGE - 1)
+        if (error) throw error
+        all.push(...data)
+        if (data.length < PAGE) break
+      }
+      return all
+    }
+  })
+  const ajuste = useMemo(
+    () => (periodoManual && planoChaves ? ajustarAoPlano(rows, planoChaves) : null),
+    [periodoManual, planoChaves, rows]
+  )
+  const rowsFinal = periodoManual ? ajuste?.rows ?? [] : rows
+  const prontoParaImportar = periodoOk && (!periodoManual || ajuste !== null)
+  const arquivoDaEmpresa = useMemo(
+    () => !periodoManual || arquivoPareceDaEmpresa(nomeArquivo, vigencia.empresa.abreviacao, vigencia.empresa.cod_erp),
+    [periodoManual, nomeArquivo, vigencia]
+  )
+
+  const handleSelect = async (fmt: FormatoBalancete) => {
+    const def = FORMATOS[fmt]
     setLoading(true)
     setError('')
     try {
-      const raw = await picker()
-      if (!raw) return
-      const { mes, ano, rows: parsed } = parser(raw)
+      const picked = await pickFileWithName(def.accept)
+      if (!picked) return
+      if (picked.buf.byteLength > TAMANHO_MAX_ARQUIVO) { setError('Arquivo muito grande (máx. 20 MB).'); return }
+      const { mes, ano, rows: parsed } = def.parser(picked.buf)
       if (parsed.length === 0) { setError('Nenhum registro encontrado no arquivo.'); return }
-      if (!mes || !ano) { setError('Não foi possível detectar o período no arquivo.'); return }
+      if (def.periodoNoArquivo) {
+        if (!mes || !ano) { setError('Não foi possível detectar o período no arquivo.'); return }
+        setDetectedMes(mes)
+        setDetectedAno(ano)
+      } else {
+        // período informado pelo usuário no preview (o arquivo não traz)
+        setDetectedMes(null)
+        setDetectedAno(vigencia.ano_vigencia)
+      }
+      setFormato(fmt)
+      setNomeArquivo(picked.name)
       setRows(parsed)
-      setDetectedMes(mes)
-      setDetectedAno(ano)
       setStep('preview')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao ler o arquivo.')
@@ -432,13 +301,8 @@ function ImportModal({
     }
   }
 
-  const handleSelectExcel = () => handleSelectWith(pickExcelFile, parseXLS)
-  const handleSelectExcelAccion = () => handleSelectWith(pickExcelFile, parseXLSAccion)
-  const handleSelectCSV = () => handleSelectWith(pickCSVFile, parseCSV)
-  const handleSelectCSVAjax = () => handleSelectWith(pickCSVFile, parseCSVAjax)
-
   const handleImport = async () => {
-    if (!detectedMes || !detectedAno) return
+    if (!prontoParaImportar || detectedMes === null || detectedAno === null) return
     setStep('importing')
     setError('')
     try {
@@ -461,13 +325,13 @@ function ImportModal({
 
       // Insere itens em lotes de 500
       const BATCH = 500
-      for (let i = 0; i < rows.length; i += BATCH) {
-        const batch = rows.slice(i, i + BATCH).map((r) => ({ ...r, balancete_id: capa.id }))
+      for (let i = 0; i < rowsFinal.length; i += BATCH) {
+        const batch = rowsFinal.slice(i, i + BATCH).map((r) => ({ ...r, balancete_id: capa.id }))
         const { error: iErr } = await supabase.from('balancete_itens').insert(batch)
         if (iErr) throw new Error(iErr.message)
       }
 
-      setImportCount(rows.length)
+      setImportCount(rowsFinal.length)
       setStep('done')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao importar.')
@@ -475,7 +339,13 @@ function ImportModal({
     }
   }
 
-  const previewRows = rows.slice(0, 20)
+  const voltar = () => {
+    setStep('idle'); setRows([]); setError(''); setFormato(null); setNomeArquivo('')
+    setDetectedMes(null); setDetectedAno(null)
+  }
+
+  const previewRows = (periodoManual ? rowsFinal : rows).slice(0, 20)
+  const mesesImportados = new Set(balancetes.filter((b) => b.ano === detectedAno).map((b) => b.mes))
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
@@ -501,105 +371,154 @@ function ImportModal({
             <div className="space-y-3">
               <p className="text-sm text-gray-500">Selecione o formato do arquivo a importar. Verifique a lógica de sinais antes de prosseguir.</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-
-                {/* XLS / XLSX */}
-                <div className="border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-800">XLS / XLSX</p>
-                    <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                      Contas iniciadas com <strong>1</strong> (Ativo): sinal mantido conforme o arquivo.<br />
-                      Contas <strong>2 em diante</strong> (Passivo, PL, DRE): sinal <em>invertido</em> automaticamente.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleSelectExcel}
-                    disabled={loading}
-                    className="mt-auto flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
-                  >
-                    <Upload size={15} />
-                    {loading ? 'Lendo...' : 'Selecionar XLS / XLSX'}
-                  </button>
-                </div>
-
-                {/* XLSX — Formato Vera Cruz */}
-                <div className="border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-800">XLSX — ACCION</p>
-                    <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                      Planilha com aba <strong>Relatório</strong>, colunas em posições distintas.<br />
-                      Sinal corrigido pela coluna de natureza (D/C): conta <strong>1</strong> → D=positivo; demais → C=positivo.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleSelectExcelAccion}
-                    disabled={loading}
-                    className="mt-auto flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
-                  >
-                    <Upload size={15} />
-                    {loading ? 'Lendo...' : 'Selecionar XLSX (ACCION)'}
-                  </button>
-                </div>
-
-                {/* CSV */}
-                <div className="border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-800">CSV - SIENGE</p>
-                    <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                      Arquivo texto separado por <strong>ponto-e-vírgula</strong>, codificação windows-1252.<br />
-                      Sinal corrigido pela coluna de natureza (D/C): conta <strong>1</strong> → D=positivo; demais → C=positivo.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleSelectCSV}
-                    disabled={loading}
-                    className="mt-auto flex items-center justify-center gap-2 border border-blue-600 text-blue-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-50 transition-colors disabled:opacity-50"
-                  >
-                    <Upload size={15} />
-                    {loading ? 'Lendo...' : 'Selecionar CSV'}
-                  </button>
-                </div>
-
-                {/* CSV — AJAX */}
-                <div className="border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-gray-800">CSV — AJAX</p>
-                    <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                      Arquivo CSV da AJAX: separador <strong>ponto-e-vírgula</strong>, windows-1252.<br />
-                      Saldo Anterior e Atual com sufixo <strong>d</strong>/<strong>c</strong> embutido no valor. Sinal corrigido pela natureza: conta <strong>1</strong> → d=positivo; demais → c=positivo.
-                    </p>
-                  </div>
-                  <button
-                    onClick={handleSelectCSVAjax}
-                    disabled={loading}
-                    className="mt-auto flex items-center justify-center gap-2 border border-blue-600 text-blue-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-50 transition-colors disabled:opacity-50"
-                  >
-                    <Upload size={15} />
-                    {loading ? 'Lendo...' : 'Selecionar CSV (AJAX)'}
-                  </button>
-                </div>
-
+                {formatos.map((fmt) => {
+                  const def = FORMATOS[fmt]
+                  return (
+                    <div key={fmt} className="border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-gray-800">{def.titulo}</p>
+                        <p className="text-xs text-gray-500 mt-1.5 leading-relaxed">{def.descricao}</p>
+                      </div>
+                      <button
+                        onClick={() => handleSelect(fmt)}
+                        disabled={loading}
+                        className={def.estilo === 'solid'
+                          ? 'mt-auto flex items-center justify-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50'
+                          : 'mt-auto flex items-center justify-center gap-2 border border-blue-600 text-blue-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-50 transition-colors disabled:opacity-50'}
+                      >
+                        <Upload size={15} />
+                        {loading ? 'Lendo...' : def.botao}
+                      </button>
+                    </div>
+                  )
+                })}
               </div>
               {error && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
             </div>
           )}
 
-          {step === 'preview' && detectedMes && detectedAno && (
+          {step === 'preview' && formato && (
             <>
-              <div className="flex items-center gap-6 p-3 bg-blue-50 rounded-lg text-sm">
-                <span><span className="font-medium text-gray-700">Período detectado:</span> <span className="text-blue-700 font-semibold">{mesNome(detectedMes)}/{detectedAno}</span></span>
-                <span><span className="font-medium text-gray-700">Registros:</span> <span className="font-semibold">{rows.length}</span></span>
-              </div>
+              {periodoManual ? (
+                <div className="p-3 bg-blue-50 rounded-lg text-sm space-y-3">
+                  <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                    <span><span className="font-medium text-gray-700">Empresa:</span> <span className="text-blue-700 font-semibold">{vigencia.empresa.abreviacao}</span></span>
+                    <span><span className="font-medium text-gray-700">Arquivo:</span> <span className="font-mono text-gray-700">{nomeArquivo}</span></span>
+                    <span><span className="font-medium text-gray-700">Registros:</span> <span className="font-semibold">{ajuste ? rowsFinal.length : rows.length}</span></span>
+                  </div>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-gray-600">Mês do balancete *</span>
+                      <select
+                        value={detectedMes ?? ''}
+                        onChange={(e) => setDetectedMes(e.target.value ? Number(e.target.value) : null)}
+                        className={`border rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-48 ${detectedMes === null ? 'border-amber-400' : 'border-gray-300'}`}
+                      >
+                        <option value="">— Selecione —</option>
+                        {MES_NOMES.map((_, i) => (
+                          <option key={i + 1} value={i + 1}>
+                            {mesLabel(i + 1)}{mesesImportados.has(i + 1) ? ' (já importado)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="text-xs font-medium text-gray-600">Ano *</span>
+                      <input
+                        type="number"
+                        min={2000}
+                        max={2100}
+                        value={detectedAno ?? ''}
+                        onChange={(e) => setDetectedAno(e.target.value ? Number(e.target.value) : null)}
+                        className={`border rounded-lg px-3 py-1.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 w-24 ${anoValido ? 'border-gray-300' : 'border-amber-400'}`}
+                      />
+                    </label>
+                    <p className="text-xs text-gray-500 pb-2">O arquivo não informa empresa nem período: confira antes de confirmar.</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-6 p-3 bg-blue-50 rounded-lg text-sm">
+                  <span><span className="font-medium text-gray-700">Período detectado:</span> <span className="text-blue-700 font-semibold">{mesNome(detectedMes!)}/{detectedAno}</span></span>
+                  <span><span className="font-medium text-gray-700">Registros:</span> <span className="font-semibold">{rows.length}</span></span>
+                </div>
+              )}
 
-              {existingBalancete && (
+              {!arquivoDaEmpresa && (
                 <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-sm text-amber-800">
                   <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
-                  <span>Já existe um balancete para <strong>{mesNome(detectedMes)}/{detectedAno}</strong> nesta vigência. Ao confirmar, ele será <strong>substituído</strong>.</span>
+                  <span>O nome do arquivo <strong>{nomeArquivo}</strong> não contém a abreviação nem o código ERP de <strong>{vigencia.empresa.abreviacao}</strong>. Confirme se o balancete é desta empresa.</span>
+                </div>
+              )}
+
+              {periodoManual && (
+                loadingPlano ? (
+                  <p className="text-sm text-gray-500">Carregando o plano de contas para casar as contas...</p>
+                ) : erroPlano ? (
+                  <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">Erro ao carregar o plano de contas: {erroPlano instanceof Error ? erroPlano.message : 'tente novamente'}.</p>
+                ) : ajuste && (
+                  ajuste.foraDoPlano === 0 ? (
+                    <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-sm text-green-800">
+                      <CheckCircle size={15} className="flex-shrink-0" />
+                      <span>Todas as {ajuste.casadas} contas existem no plano <strong>{vigencia.plano_contas.nome}</strong>.</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-sm text-amber-800">
+                      <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
+                      <span><strong>{ajuste.foraDoPlano}</strong> de {rowsFinal.length} contas não existem no plano <strong>{vigencia.plano_contas.nome}</strong> e ficarão sem classificação. Depois de importar, use "Contas não cadastradas no plano".</span>
+                    </div>
+                  )
+                )
+              )}
+
+              {ajuste && ajuste.recuperadas.length > 0 && (
+                <div className="bg-blue-50 border border-blue-200 rounded-lg px-3 py-2.5 text-sm text-blue-800">
+                  <p>O arquivo repete o código de {ajuste.recuperadas.length === 1 ? 'uma conta' : `${ajuste.recuperadas.length} contas`}; {ajuste.recuperadas.length === 1 ? 'ela foi gravada' : 'elas foram gravadas'} na conta do plano com a mesma descrição:</p>
+                  <ul className="mt-1 text-xs font-mono space-y-0.5">
+                    {ajuste.recuperadas.map((r, i) => (
+                      <li key={i}>{r.codigoArquivo} {r.descricao} → {r.contaPlano}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {ajuste && ajuste.repetidasSemAjuste.length > 0 && (
+                <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-sm text-amber-800">
+                  <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p>Código repetido no arquivo sem conta correspondente no plano. O saldo será somado à conta do código:</p>
+                    <ul className="mt-1 text-xs font-mono space-y-0.5">
+                      {ajuste.repetidasSemAjuste.map((r, i) => (
+                        <li key={i}>{r.codigoArquivo} {r.descricao}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+
+              {difFechamento !== null && (
+                difFechamento === 0 ? (
+                  <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-3 py-2 text-sm text-green-800">
+                    <CheckCircle size={15} className="flex-shrink-0" />
+                    <span>Balancete fechado: débitos e créditos das contas de 1º nível batem.</span>
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-sm text-amber-800">
+                    <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
+                    <span>As contas de 1º nível não fecham: diferença de <strong>{fmtBR(difFechamento)}</strong>. Confira o arquivo.</span>
+                  </div>
+                )
+              )}
+
+              {existingBalancete && periodoOk && (
+                <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2.5 text-sm text-amber-800">
+                  <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
+                  <span>Já existe um balancete para <strong>{mesNome(detectedMes!)}/{detectedAno}</strong> nesta vigência. Ao confirmar, ele será <strong>substituído</strong>.</span>
                 </div>
               )}
 
               <div>
                 <p className="text-xs text-gray-400 mb-2">
-                  Pré-visualização — {previewRows.length} de {rows.length} registros{rows.length > 20 ? ' (primeiros 20)' : ''}
+                  Pré-visualização — {previewRows.length} de {(periodoManual ? rowsFinal : rows).length} registros{(periodoManual ? rowsFinal : rows).length > 20 ? ' (primeiros 20)' : ''}
                 </p>
                 <div className="overflow-x-auto rounded-lg border border-gray-200">
                   <table className="w-full text-xs">
@@ -634,7 +553,7 @@ function ImportModal({
           {step === 'importing' && (
             <div className="flex flex-col items-center justify-center py-16 gap-3">
               <div className="animate-spin rounded-full h-9 w-9 border-b-2 border-blue-600" />
-              <p className="text-sm text-gray-500">Importando {rows.length} registros...</p>
+              <p className="text-sm text-gray-500">Importando {rowsFinal.length} registros...</p>
             </div>
           )}
 
@@ -657,7 +576,7 @@ function ImportModal({
           <div>
             {step === 'preview' && (
               <button
-                onClick={() => { setStep('idle'); setRows([]); setError('') }}
+                onClick={voltar}
                 className="text-sm text-gray-400 hover:text-gray-600 transition-colors"
               >
                 ← Selecionar outro arquivo
@@ -676,9 +595,11 @@ function ImportModal({
             {step === 'preview' && (
               <button
                 onClick={handleImport}
-                className="bg-blue-600 text-white rounded-lg px-5 py-2 text-sm font-medium hover:bg-blue-700 transition-colors"
+                disabled={!prontoParaImportar}
+                title={periodoOk ? undefined : 'Informe o mês e o ano do balancete'}
+                className="bg-blue-600 text-white rounded-lg px-5 py-2 text-sm font-medium hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {existingBalancete ? 'Substituir e Importar' : 'Confirmar Importação'}
+                {existingBalancete && periodoOk ? 'Substituir e Importar' : 'Confirmar Importação'}
               </button>
             )}
           </div>
@@ -1650,7 +1571,7 @@ export default function Balancetes(): JSX.Element {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('plano_contas_vigencia')
-        .select('id, ano_vigencia, empresa!inner(id, abreviacao), plano_contas(id, nome)')
+        .select('id, ano_vigencia, empresa!inner(id, abreviacao, cod_erp), plano_contas(id, nome)')
         .eq('empresa.id_grupo_empresarial', idGrupo)
       if (error) throw error
       return (data as unknown as Vigencia[]).sort((a, b) => {
@@ -1672,6 +1593,21 @@ export default function Balancetes(): JSX.Element {
       return data as Balancete[]
     },
     enabled: !!vigenciaId
+  })
+
+  // Formatos de importação do grupo ativo. A coluna é opcional: sem ela (ou vazia)
+  // vale FORMATOS_PADRAO — falha de leitura também cai no padrão.
+  const { data: formatosGrupo = resolverFormatos(null) } = useQuery({
+    queryKey: ['grupo_formatos_balancete', idGrupo],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('grupo_empresarial')
+        .select('formatos_balancete')
+        .eq('id', idGrupo)
+        .maybeSingle()
+      if (error) return resolverFormatos(null)
+      return resolverFormatos(data?.formatos_balancete)
+    }
   })
 
   // ── Helpers ──────────────────────────────────────────────────────────────
@@ -1824,6 +1760,7 @@ export default function Balancetes(): JSX.Element {
         <ImportModal
           vigencia={selectedVigencia}
           balancetes={balancetes}
+          formatos={formatosGrupo}
           onClose={handleImportClose}
         />
       )}

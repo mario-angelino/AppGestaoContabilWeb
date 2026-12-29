@@ -4,3 +4,6 @@ dist/
 *.local
 docs/
 balancetes/
+
+# Supabase CLI (temporário)
+supabase/.temp/

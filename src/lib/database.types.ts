@@ -173,19 +173,30 @@ export type Database = {
           created_at: string
           desc_bp_dre: string
           id: number
+          id_class_indicador: number | null
         }
         ComputedFields: never
         Insert: {
           created_at?: string
           desc_bp_dre: string
           id?: number
+          id_class_indicador?: number | null
         }
         Update: {
           created_at?: string
           desc_bp_dre?: string
           id?: number
+          id_class_indicador?: number | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "class_bp_dre_id_class_indicador_fkey"
+            columns: ["id_class_indicador"]
+            isOneToOne: false
+            referencedRelation: "class_indicador"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       class_bp_dre_subgrupo: {
         Row: {
@@ -254,6 +265,28 @@ export type Database = {
           created_at?: string | null
           desc_grupo?: string
           id?: number
+        }
+        Relationships: []
+      }
+      class_indicador: {
+        Row: {
+          created_at: string | null
+          desc_indicador: string
+          id: number
+          sigla_indicador: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          desc_indicador: string
+          id?: number
+          sigla_indicador: string
+        }
+        Update: {
+          created_at?: string | null
+          desc_indicador?: string
+          id?: number
+          sigla_indicador?: string
         }
         Relationships: []
       }
@@ -1691,6 +1724,7 @@ export type Database = {
           email: string | null
           id: string
           nome: string | null
+          tp_perfil: string
         }
         ComputedFields: never
         Insert: {
@@ -1698,12 +1732,14 @@ export type Database = {
           email?: string | null
           id: string
           nome?: string | null
+          tp_perfil?: string
         }
         Update: {
           created_at?: string | null
           email?: string | null
           id?: string
           nome?: string | null
+          tp_perfil?: string
         }
         Relationships: []
       }
@@ -1857,13 +1893,46 @@ export type Database = {
       }
     }
     Functions: {
+      fn_dashboard_detalhe: {
+        Args: {
+          p_ano: number
+          p_empresas: number[]
+          p_id_class_bp_dre: number
+          p_mes: number
+        }
+        Returns: {
+          conta: string
+          descricao: string
+          reduzido: number
+          saldo_anterior: number
+          saldo_atual: number
+          val_credito: number
+          val_debito: number
+        }[]
+      }
+      fn_dashboard_resumo: {
+        Args: { p_ano: number; p_empresas: number[] }
+        Returns: {
+          id_class_bp_dre: number
+          id_class_subgrupo: number
+          mes: number
+          saldo: number
+          sigla_subgrupo: string
+        }[]
+      }
       fn_grupo_class_ne: { Args: { p_id: number }; Returns: number }
+      fn_grupo_criar: {
+        Args: { p_formatos?: string[]; p_nome: string; p_nome_logo?: string }
+        Returns: number
+      }
       fn_grupo_df_campo: { Args: { p_id: number }; Returns: number }
       fn_grupo_empresa: { Args: { p_id: number }; Returns: number }
       fn_grupo_nota: { Args: { p_id: number }; Returns: number }
       fn_grupo_nota_wrapper: { Args: { p_id: number }; Returns: number }
       fn_grupo_plano: { Args: { p_id: number }; Returns: number }
       fn_grupos_usuario: { Args: Record<PropertyKey, never>; Returns: number[] }
+      fn_is_interno: { Args: Record<PropertyKey, never>; Returns: boolean }
+      fn_is_super: { Args: Record<PropertyKey, never>; Returns: boolean }
     }
     Enums: {
       [_ in never]: never

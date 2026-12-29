@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import { useGrupo } from '../contexts/GrupoContext'
@@ -24,7 +25,17 @@ function GrupoGate(): JSX.Element {
     )
   }
   // key: trocar de grupo remonta as páginas, descartando estado local do grupo anterior
-  return <Outlet key={grupoAtivo.id} />
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-20">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
+        </div>
+      }
+    >
+      <Outlet key={grupoAtivo.id} />
+    </Suspense>
+  )
 }
 
 export default function Layout(): JSX.Element {

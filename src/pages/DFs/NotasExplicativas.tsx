@@ -24,6 +24,7 @@ import NotaInvestEditor from './NotaInvestEditor'
 import NotaPlEditor from './NotaPlEditor'
 import { useDFsContext } from './DFsContext'
 import { useGrupoId } from '../../contexts/GrupoContext'
+import { usePerfil } from '../../lib/usePerfil'
 
 interface Resultado {
   params: DFParams
@@ -62,6 +63,8 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   const mes = params.periodo2.mes
   const queryClient = useQueryClient()
   const idGrupo = useGrupoId()
+  // cliente só consulta e imprime: sem editar, copiar, excluir nem criar notas
+  const { isInterno } = usePerfil()
 
   const { data: notas = [], isLoading: loadingNotas } = useQuery({
     queryKey: ['notas_explicativas', idEmpresa, ano, mes],
@@ -309,22 +312,26 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
             <span className="flex-1 text-sm text-gray-900">
               {nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? nota.titulo ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`)}
             </span>
-            <button
-              onClick={() => setEditandoId(nota.id)}
-              className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-800 font-medium px-2 py-1 rounded-lg hover:bg-blue-50 transition-colors"
-            >
-              <Pencil size={14} />
-              Editar
-            </button>
-            <CopiarNotaButton nota={nota} idEmpresa={idEmpresa} onDone={invalidate} />
-            <CopiarParaEmpresaButton nota={nota} idEmpresaAtual={idEmpresa} onDone={invalidate} />
-            <ExcluirNotaButton
-              nota={nota}
-              onDone={() => {
-                if (editandoId === nota.id) setEditandoId(null)
-                invalidate()
-              }}
-            />
+            {isInterno && (
+              <>
+                <button
+                  onClick={() => setEditandoId(nota.id)}
+                  className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-blue-800 font-medium px-2 py-1 rounded-lg hover:bg-blue-50 transition-colors"
+                >
+                  <Pencil size={14} />
+                  Editar
+                </button>
+                <CopiarNotaButton nota={nota} idEmpresa={idEmpresa} onDone={invalidate} />
+                <CopiarParaEmpresaButton nota={nota} idEmpresaAtual={idEmpresa} onDone={invalidate} />
+                <ExcluirNotaButton
+                  nota={nota}
+                  onDone={() => {
+                    if (editandoId === nota.id) setEditandoId(null)
+                    invalidate()
+                  }}
+                />
+              </>
+            )}
           </div>
         ))}
 
@@ -336,6 +343,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
       </div>
 
       {/* Adicionar nova capa */}
+      {isInterno && (
       <div className="flex flex-wrap gap-3">
         {bpDresDisponiveis.length > 0 && (
           mostrarCriarQuadro ? (
@@ -483,9 +491,10 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           )
         )}
       </div>
+      )}
 
       {/* Edição da nota selecionada */}
-      {notaEditando && (
+      {isInterno && notaEditando && (
         <NotaCard
           key={notaEditando.id}
           nota={notaEditando}

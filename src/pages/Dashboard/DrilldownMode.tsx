@@ -3,18 +3,16 @@ import {
   ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
   BarChart, Cell, ReferenceLine
 } from 'recharts'
-import { MES_ABREV } from './useDashboard'
-import type { RawBalancete, RawBalanceteItem, RawVigencia, PlanoItemCls } from './useDashboard'
+import { MES_ABREV, useDashboardDetalhe } from './useDashboard'
+import type { RawBalancete } from './useDashboard'
 
 interface DrilldownProps {
   bpDreId: number
   bpDreDesc: string
   bpDreByMonth: Map<number, Map<number, number>>
   balancetes: RawBalancete[]
-  rawItems: RawBalanceteItem[]
-  balanceteMap: Map<number, RawBalancete>
-  vigenciaMap: Map<number, RawVigencia>
-  planoItemMap: Map<string, PlanoItemCls>
+  ano: number
+  empresaIds: number[]
   latestMes: number | null
 }
 
@@ -42,8 +40,7 @@ function KpiCard({ label, value, sub }: { label: string; value: string; sub?: st
 }
 
 export default function DrilldownMode({
-  bpDreId, bpDreDesc, bpDreByMonth, balancetes, rawItems,
-  balanceteMap, vigenciaMap, planoItemMap, latestMes
+  bpDreId, bpDreDesc, bpDreByMonth, balancetes, ano, empresaIds, latestMes
 }: DrilldownProps) {
   const importedMeses = useMemo(
     () => [...new Set(balancetes.map(b => b.mes))].sort((a, b) => a - b),
@@ -71,46 +68,21 @@ export default function DrilldownMode({
   const maxEntry = evolutionData.length > 0 ? evolutionData.reduce((a, b) => Math.abs(a.saldo) > Math.abs(b.saldo) ? a : b) : null
   const minEntry = evolutionData.length > 0 ? evolutionData.reduce((a, b) => Math.abs(a.saldo) < Math.abs(b.saldo) ? a : b) : null
 
-  const filteredItems = useMemo(() => {
-    if (!activeMes) return []
-    return rawItems.filter(item => {
-      const bal = balanceteMap.get(item.balancete_id)
-      if (!bal || bal.mes !== activeMes) return false
-      const vig = vigenciaMap.get(bal.vigencia_id)
-      if (!vig) return false
-      const cls = planoItemMap.get(`${vig.plano_contas_id}|${item.reduzido}`)
-      return cls?.bpDreId === bpDreId
-    })
-  }, [rawItems, balanceteMap, vigenciaMap, planoItemMap, bpDreId, activeMes])
+  // contas do BP/DRE no mês ativo, somadas no banco (fn_dashboard_detalhe, DATABASE.md §1-I)
+  const { data: detalhe = [], isLoading: loadingDetalhe } = useDashboardDetalhe(ano, empresaIds, activeMes, bpDreId)
 
-  const composicao = useMemo(() => {
-    const map = new Map<number, { descricao: string; saldo: number }>()
-    for (const item of filteredItems) {
-      const e = map.get(item.reduzido)
-      if (e) e.saldo += item.saldo_atual
-      else map.set(item.reduzido, { descricao: item.descricao, saldo: item.saldo_atual })
-    }
-    return [...map.entries()]
-      .map(([reduzido, { descricao, saldo }]) => ({ reduzido, descricao: `${reduzido} – ${descricao}`, saldo: Math.abs(saldo), saldoReal: saldo }))
+  const composicao = useMemo(
+    () => detalhe
+      .map(r => ({ reduzido: r.reduzido, descricao: `${r.reduzido} – ${r.descricao}`, saldo: Math.abs(r.saldo_atual), saldoReal: r.saldo_atual }))
       .sort((a, b) => b.saldo - a.saldo)
-      .slice(0, 10)
-  }, [filteredItems])
+      .slice(0, 10),
+    [detalhe],
+  )
 
-  const detailRows = useMemo(() => {
-    const map = new Map<number, { conta: string; descricao: string; saldo_anterior: number; val_debito: number; val_credito: number; saldo_atual: number }>()
-    for (const item of filteredItems) {
-      const e = map.get(item.reduzido)
-      if (e) {
-        e.saldo_anterior += item.saldo_anterior
-        e.val_debito += item.val_debito
-        e.val_credito += item.val_credito
-        e.saldo_atual += item.saldo_atual
-      } else {
-        map.set(item.reduzido, { conta: item.conta, descricao: item.descricao, saldo_anterior: item.saldo_anterior, val_debito: item.val_debito, val_credito: item.val_credito, saldo_atual: item.saldo_atual })
-      }
-    }
-    return [...map.entries()].map(([reduzido, v]) => ({ reduzido, ...v })).sort((a, b) => a.conta.localeCompare(b.conta))
-  }, [filteredItems])
+  const detailRows = useMemo(
+    () => [...detalhe].sort((a, b) => a.conta.localeCompare(b.conta)),
+    [detalhe],
+  )
 
   return (
     <div className="flex flex-col gap-5">
@@ -177,7 +149,9 @@ export default function DrilldownMode({
           <h3 className="text-sm font-semibold text-gray-700 mb-3">
             Top 10 Contas — {activeMes ? MES_ABREV[activeMes - 1] : ''}
           </h3>
-          {composicao.length === 0 ? (
+          {loadingDetalhe ? (
+            <p className="text-sm text-gray-400 text-center py-8">Carregando contas…</p>
+          ) : composicao.length === 0 ? (
             <p className="text-sm text-gray-400 text-center py-8">Sem contas classificadas</p>
           ) : (
             <ResponsiveContainer width="100%" height={250}>
@@ -207,7 +181,9 @@ export default function DrilldownMode({
             </select>
           </div>
           <div className="overflow-auto flex-1 max-h-[220px]">
-            {detailRows.length === 0 ? (
+            {loadingDetalhe ? (
+              <p className="text-sm text-gray-400 text-center py-8">Carregando contas…</p>
+            ) : detailRows.length === 0 ? (
               <p className="text-sm text-gray-400 text-center py-8">Sem contas</p>
             ) : (
               <table className="w-full text-xs">
@@ -221,7 +197,7 @@ export default function DrilldownMode({
                 </thead>
                 <tbody>
                   {detailRows.map(row => (
-                    <tr key={row.reduzido} className="border-t border-gray-100 hover:bg-gray-50">
+                    <tr key={row.conta} className="border-t border-gray-100 hover:bg-gray-50">
                       <td className="px-2 py-1.5 font-mono text-gray-600 whitespace-nowrap">{row.conta}</td>
                       <td className="px-2 py-1.5 text-gray-700 max-w-[120px] truncate">{row.descricao}</td>
                       <td className="px-2 py-1.5 text-right tabular-nums text-gray-500">{fmtCompact(row.saldo_anterior)}</td>

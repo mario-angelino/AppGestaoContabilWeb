@@ -12,7 +12,11 @@ import {
   Scale,
   LayoutDashboard,
   TrendingUp,
+  Network,
+  Users,
+  Gauge,
 } from 'lucide-react'
+import { usePerfil } from '../lib/usePerfil'
 import { useAuth } from '../contexts/AuthContext'
 import { useActivePlan } from '../contexts/ActivePlanContext'
 import { useGrupo } from '../contexts/GrupoContext'
@@ -55,6 +59,7 @@ export default function Sidebar(): JSX.Element {
   const { user, signOut } = useAuth()
   const { activePlan } = useActivePlan()
   const { grupos, grupoAtivo, setGrupoAtivo } = useGrupo()
+  const { isInterno } = usePerfil()
   const navigate = useNavigate()
 
   const handleTrocarGrupo = (id: number) => {
@@ -96,45 +101,40 @@ export default function Sidebar(): JSX.Element {
       <nav className="flex-1 overflow-y-auto px-2 py-2">
         <SectionLabel label="Principal" />
         <NavItem to="/dashboard" icon={<LayoutDashboard size={16} />} label="Dashboard" end />
-        <NavItem
-          to="/planos"
-          icon={<BookOpen size={16} />}
-          label="Planos de Contas"
-        />
-        <NavItem
-          to="/balancetes"
-          icon={<Scale size={16} />}
-          label="Balancetes"
-          end
-        />
+        {isInterno && (
+          <>
+            <NavItem to="/planos" icon={<BookOpen size={16} />} label="Planos de Contas" />
+            <NavItem to="/balancetes" icon={<Scale size={16} />} label="Balancetes" end />
+          </>
+        )}
 
         <SectionLabel label="Relatórios" />
         <NavItem to="/dfs" icon={<TrendingUp size={16} />} label="Relatórios" />
+        <NavItem to="/indicadores" icon={<Gauge size={16} />} label="Indicadores" end />
 
-        <SectionLabel label="Auxiliar" />
-        <NavItem to="/vigencias" icon={<Calendar size={16} />} label="Vigências" end />
-        <NavItem to="/empresas" icon={<Building2 size={16} />} label="Empresas" end />
+        {/* cliente só consulta: cadastros, classificações e administração são da equipe interna */}
+        {isInterno && (
+          <>
+            <SectionLabel label="Auxiliar" />
+            <NavItem to="/vigencias" icon={<Calendar size={16} />} label="Vigências" end />
+            <NavItem to="/empresas" icon={<Building2 size={16} />} label="Empresas" end />
 
-        <SectionLabel label="Classificações" />
-        <NavItem to="/crud/grupo" icon={<Layers size={16} />} label="Grupo" end />
-        <NavItem to="/crud/subgrupo" icon={<FolderTree size={16} />} label="Subgrupo" end />
-        <NavItem to="/crud/bpdre" icon={<BarChart2 size={16} />} label="BP/DRE" end />
-        <NavItem
-          to="/crud/nota-explicativa"
-          icon={<FileText size={16} />}
-          label="Nota Explicativa"
-          end
-        />
-        <NavItem
-          to="/crud/papel-trabalho"
-          icon={<Briefcase size={16} />}
-          label="Papel de Trabalho"
-          end
-        />
+            <SectionLabel label="Classificações" />
+            <NavItem to="/crud/grupo" icon={<Layers size={16} />} label="Grupo" end />
+            <NavItem to="/crud/subgrupo" icon={<FolderTree size={16} />} label="Subgrupo" end />
+            <NavItem to="/crud/bpdre" icon={<BarChart2 size={16} />} label="BP/DRE" end />
+            <NavItem to="/crud/nota-explicativa" icon={<FileText size={16} />} label="Nota Explicativa" end />
+            <NavItem to="/crud/papel-trabalho" icon={<Briefcase size={16} />} label="Papel de Trabalho" end />
+
+            <SectionLabel label="Administração" />
+            <NavItem to="/admin/grupos" icon={<Network size={16} />} label="Grupos Empresariais" end />
+            <NavItem to="/admin/usuarios" icon={<Users size={16} />} label="Usuários" end />
+          </>
+        )}
       </nav>
 
       {/* Active plan indicator */}
-      {activePlan && (
+      {isInterno && activePlan && (
         <div className="mx-2 mb-2 px-3 py-2 bg-blue-900/40 rounded-lg border border-blue-800">
           <p className="text-xs text-blue-400 font-medium mb-0.5">Plano ativo</p>
           <p className="text-xs text-white truncate">{activePlan.nome}</p>

@@ -185,10 +185,8 @@ export default function Dashboard(): JSX.Element {
             bpDreDesc={selectedBpDre?.desc_bp_dre ?? 'Classificação'}
             bpDreByMonth={data.bpDreByMonth}
             balancetes={data.balancetes}
-            rawItems={data.rawItems}
-            balanceteMap={data.balanceteMap}
-            vigenciaMap={data.vigenciaMap}
-            planoItemMap={data.planoItemMap}
+            ano={ano}
+            empresaIds={empresaIds}
             latestMes={data.latestMes}
           />
         ) : (

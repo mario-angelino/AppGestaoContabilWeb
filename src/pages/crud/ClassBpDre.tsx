@@ -17,9 +17,16 @@ interface VinculoRaw {
   class_subgrupo: Subgrupo
 }
 
+interface Indicador {
+  id: number
+  sigla_indicador: string
+  desc_indicador: string
+}
+
 interface BpDre {
   id: number
   desc_bp_dre: string
+  id_class_indicador: number | null
   class_bp_dre_subgrupo: VinculoRaw[]
 }
 
@@ -74,6 +81,7 @@ interface ModalState {
   open: boolean
   editId: number | null
   desc: string
+  idIndicador: string
   vinculos: VinculoLocal[]
   addSgId: string
   addIndice: string
@@ -85,6 +93,7 @@ const MODAL_INIT: ModalState = {
   open: false,
   editId: null,
   desc: '',
+  idIndicador: '',
   vinculos: [],
   addSgId: '',
   addIndice: '',
@@ -114,12 +123,25 @@ export default function ClassBpDre(): JSX.Element {
     }
   })
 
+  const { data: indicadores = [] } = useQuery({
+    queryKey: ['class_indicador'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('class_indicador')
+        .select('id, sigla_indicador, desc_indicador')
+        .order('desc_indicador')
+      if (error) throw error
+      return data as Indicador[]
+    }
+  })
+  const indicadorMap = useMemo(() => new Map(indicadores.map((c) => [c.id, c])), [indicadores])
+
   const { data: bpDreList = [], isLoading } = useQuery({
     queryKey: ['class_bp_dre'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('class_bp_dre')
-        .select('id, desc_bp_dre, class_bp_dre_subgrupo(id, indice, id_class_subgrupo, class_subgrupo(id, sigla_subgrupo, desc_subgrupo))')
+        .select('id, desc_bp_dre, id_class_indicador, class_bp_dre_subgrupo(id, indice, id_class_subgrupo, class_subgrupo(id, sigla_subgrupo, desc_subgrupo))')
         .order('desc_bp_dre')
       if (error) throw error
       return data as unknown as BpDre[]
@@ -134,6 +156,7 @@ export default function ClassBpDre(): JSX.Element {
       open: true,
       editId: bp.id,
       desc: bp.desc_bp_dre,
+      idIndicador: bp.id_class_indicador != null ? String(bp.id_class_indicador) : '',
       vinculos: [...bp.class_bp_dre_subgrupo]
         .sort((a, b) => (a.indice ?? 9999) - (b.indice ?? 9999))
         .map((v) => ({
@@ -167,16 +190,24 @@ export default function ClassBpDre(): JSX.Element {
       setModal((m) => ({ ...m, error: 'Descrição é obrigatória.' }))
       return
     }
+    const idIndicador = modal.idIndicador !== '' ? Number(modal.idIndicador) : null
+    if (idIndicador != null && !indicadorMap.has(idIndicador)) {
+      setModal((m) => ({ ...m, error: 'Papel nos indicadores inválido.' }))
+      return
+    }
     setModal((m) => ({ ...m, saving: true, error: '' }))
     try {
       let bpId = modal.editId
+      const campos = { desc_bp_dre: modal.desc.trim(), id_class_indicador: idIndicador }
 
       if (bpId) {
-        const { error } = await supabase
+        const { data: upd, error } = await supabase
           .from('class_bp_dre')
-          .update({ desc_bp_dre: modal.desc.trim() })
+          .update(campos)
           .eq('id', bpId)
+          .select('id')
         if (error) throw new Error(error.message)
+        if (!upd || upd.length === 0) throw new Error('Sem permissão para alterar este item.')
         // replace all vinculos
         const { error: delErr } = await supabase
           .from('class_bp_dre_subgrupo')
@@ -186,7 +217,7 @@ export default function ClassBpDre(): JSX.Element {
       } else {
         const { data, error } = await supabase
           .from('class_bp_dre')
-          .insert({ desc_bp_dre: modal.desc.trim() })
+          .insert(campos)
           .select('id')
           .single()
         if (error) throw new Error(error.message)
@@ -378,13 +409,16 @@ export default function ClassBpDre(): JSX.Element {
                 <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                   Subgrupos
                 </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                  Papel nos indicadores
+                </th>
                 <th className="w-20 px-4 py-3" />
               </tr>
             </thead>
             <tbody>
               {bpDreList.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="text-center py-12 text-gray-400 text-sm">
+                  <td colSpan={4} className="text-center py-12 text-gray-400 text-sm">
                     Nenhum registro encontrado.
                   </td>
                 </tr>
@@ -413,6 +447,18 @@ export default function ClassBpDre(): JSX.Element {
                             ))
                         )}
                       </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      {bp.id_class_indicador != null && indicadorMap.has(bp.id_class_indicador) ? (
+                        <span
+                          className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-50 text-emerald-700"
+                          title={indicadorMap.get(bp.id_class_indicador)!.sigla_indicador}
+                        >
+                          {indicadorMap.get(bp.id_class_indicador)!.desc_indicador}
+                        </span>
+                      ) : (
+                        <span className="text-gray-300 text-xs">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-1 justify-end">
@@ -694,6 +740,24 @@ export default function ClassBpDre(): JSX.Element {
                   placeholder="ex: Ativo Circulante"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+              </div>
+
+              {/* Papel nos indicadores */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Papel nos indicadores</label>
+                <select
+                  value={modal.idIndicador}
+                  onChange={(e) => setModal((m) => ({ ...m, idIndicador: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">— nenhum (entra só nos totais do subgrupo) —</option>
+                  {indicadores.map((c) => (
+                    <option key={c.id} value={c.id}>{c.desc_indicador}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-400 mt-1">
+                  Diz como o item entra no cálculo dos indicadores (ex.: estoque, disponível, custo).
+                </p>
               </div>
 
               {/* Vínculos com subgrupos */}

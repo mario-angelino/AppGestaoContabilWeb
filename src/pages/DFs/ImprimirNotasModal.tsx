@@ -4,6 +4,8 @@ import { type DFParams, type BalanceteItem } from '../../lib/dfData'
 import { gerarNotasPdf, gerarNotasDocx, type NotaParaImpressao } from '../../lib/gerarNotasExport'
 import { buildNotaInvestExport } from '../../lib/notasInvestData'
 import { buildNotaPlExport } from '../../lib/notasPlData'
+import { montarMapaNota, tabelasMapaNota } from '../../lib/mapaImobNota'
+import { periodoLabel } from '../../lib/dfUtils'
 
 interface ImprimirNotasModalProps {
   params: DFParams
@@ -50,6 +52,11 @@ export default function ImprimirNotasModal({ params, notas, bItemsInicial, bItem
           const pl = await buildNotaPlExport(n.id, n.numeroNota, params.periodo2.planoContasId, bItemsFinal)
           return { ...n, pl }
         }
+        if (n.tipo === 'imobilizado') {
+          const { trecho } = await montarMapaNota(params)
+          if (!trecho) return n
+          return { ...n, imob: (fmt: (v: number) => string) => tabelasMapaNota(trecho, fmt, periodoLabel) }
+        }
         return n
       }))
 
@@ -72,6 +79,11 @@ export default function ImprimirNotasModal({ params, notas, bItemsInicial, bItem
         </div>
 
         <div className="px-6 py-4 space-y-5">
+          {notas.some(n => selecionados.has(n.id) && n.detalhes?.some(b => b.naoFecha)) && (
+            <p className="text-xs text-red-600">
+              Há detalhe de linha que não fecha mais com o quadro em: {notas.filter(n => selecionados.has(n.id) && n.detalhes?.some(b => b.naoFecha)).map(n => n.titulo).join(', ')}. Revise antes de enviar.
+            </p>
+          )}
           <div>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Notas</p>
             <div className="space-y-2 max-h-64 overflow-y-auto">

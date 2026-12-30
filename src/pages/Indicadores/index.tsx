@@ -8,7 +8,7 @@ import { useEmpresasAcessiveis, useAvailableYears, MES_ABREV } from '../Dashboar
 import { useIndicadoresData } from './useIndicadores'
 import { montarBase, ROTULO_BASE, CAMPO_MOEDA, type Base } from './base'
 import {
-  CATEGORIAS, INDICADORES, REFERENCIAS, kanitzFatores,
+  CATEGORIAS, INDICADORES, REFERENCIAS, kanitzFatores, textoPendencia,
   type CategoriaId, type Faixa, type IndicadorDef,
 } from './catalogo'
 import {
@@ -335,7 +335,7 @@ function PainelIndicador({ def, serie, pendentes, onInfo }: {
 
       {pendentes.length > 0 ? (
         <p className="mt-3 text-xs text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
-          Classificação pendente: falta ligar itens de BP/DRE ao papel {pendentes.join(', ')} (tela BP/DRE).
+          {textoPendencia(pendentes)}
         </p>
       ) : (
         <>
@@ -461,7 +461,7 @@ function ModalIndicador({ def, base, serie, pendentes, onClose }: {
           )}
           {pendentes.length > 0 && (
             <p className="text-amber-700 bg-amber-50 rounded-lg px-3 py-2">
-              Classificação pendente: ligue itens de BP/DRE ao papel {pendentes.join(', ')} na tela BP/DRE.
+              {textoPendencia(pendentes)}
             </p>
           )}
 

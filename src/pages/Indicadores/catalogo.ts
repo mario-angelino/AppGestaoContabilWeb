@@ -81,6 +81,25 @@ function ebit(b: Base): number | null {
   if (b.LL == null || b.RESFIN == null || b.IRCS == null) return null
   return b.LL - b.RESFIN - b.IRCS
 }
+/** EBITDA = EBIT + depreciação e amortização (DEPREC vem negativa). */
+function ebitda(b: Base): number | null {
+  const e = ebit(b)
+  if (e == null || b.DEPREC == null) return null
+  return e - b.DEPREC
+}
+const dividaLiquida = (b: Base) => b.EMP_PC + b.EMP_PNC - b.DISP
+
+/** Papéis de nível 2 (marcação da conta, §1-K): a pendência é resolvida em outra tela. */
+export const PAPEIS_NIVEL2 = new Set(['DEPRECIACAO_AMORT', 'DESP_FINANCEIRA', 'DEDUCAO_RECEITA'])
+export function textoPendencia(pendentes: string[]): string {
+  const n1 = pendentes.filter(p => !PAPEIS_NIVEL2.has(p))
+  const n2 = pendentes.filter(p => PAPEIS_NIVEL2.has(p))
+  const partes: string[] = []
+  if (n1.length) partes.push(`ligar itens de BP/DRE ao papel ${n1.join(', ')} (tela BP/DRE)`)
+  if (n2.length) partes.push(`marcar contas com o papel ${n2.join(', ')} (tela Contas nos indicadores)`)
+  return `Classificação pendente: falta ${partes.join(' e ')}.`
+}
+
 function aliquotaEfetiva(b: Base): number | null {
   if (b.LL == null || b.IRCS == null) return null
   const lair = b.LL - b.IRCS
@@ -274,15 +293,45 @@ export const INDICADORES: IndicadorDef[] = [
     calcular: b => plPositivo(b) ? { erro: plPositivo(b)! } : div(b.EMP_PC + b.EMP_PNC - b.DISP, b.PL, 'PL'),
     faixa: menorMelhor(0.5, 1), faixaTexto: `Bom ≤ 0,50; atenção entre 0,50 e 1,00; ruim > 1,00. ${GENERICA}`,
     referencias: ['ASSAF'],
+  },  {
+    id: 'dl_ebitda', nome: 'Dívida líquida ÷ EBITDA', categoria: 'endividamento', formato: 'indice',
+    formula: '(Empréstimos e financiamentos − Disponível) ÷ EBITDA de 12 meses',
+    interpretacao: 'Quantos anos de geração de caixa operacional seriam precisos para quitar a dívida bancária líquida. É a medida que bancos e contratos de dívida (covenants) mais usam. Negativa com EBITDA positivo: caixa maior que a dívida.',
+    papeis: ['EMPRESTIMOS', 'DISPONIVEL', 'RES_FINANCEIRO', 'IR_CS', 'DEPRECIACAO_AMORT'],
+    campos: ['EMP_PC', 'EMP_PNC', 'DISP', 'LL', 'RESFIN', 'IRCS', 'DEPREC'],
+    calcular: b => {
+      const e = ebitda(b)
+      if (e == null) return { erro: SEM_PERIODO }
+      if (e <= 0) return { erro: 'EBITDA zero ou negativo: o índice perde o sentido.' }
+      return { valor: dividaLiquida(b) / e }
+    },
+    faixa: menorMelhor(2, 3.5), faixaTexto: `Bom ≤ 2,0; atenção entre 2,0 e 3,5; ruim > 3,5. ${GENERICA}`,
+    referencias: ['ASSAF'],
   },
+  {
+    id: 'cob_juros', nome: 'Cobertura de juros', categoria: 'endividamento', formato: 'indice',
+    formula: 'EBIT de 12 meses ÷ Despesas financeiras de 12 meses',
+    interpretacao: 'Quantas vezes o lucro da operação paga as despesas financeiras. Abaixo de 1, a operação não gera o suficiente para os juros.',
+    papeis: ['RES_FINANCEIRO', 'IR_CS', 'DESP_FINANCEIRA'],
+    campos: ['LL', 'RESFIN', 'IRCS', 'DESPFIN'],
+    calcular: b => {
+      const e = ebit(b)
+      if (e == null || b.DESPFIN == null) return { erro: SEM_PERIODO }
+      if (b.DESPFIN >= 0) return { erro: 'Sem despesas financeiras no período.' }
+      return { valor: e / -b.DESPFIN }
+    },
+    faixa: maiorMelhor(3, 1.5), faixaTexto: `Bom ≥ 3,0; atenção entre 1,5 e 3,0; ruim < 1,5. ${GENERICA}`,
+    referencias: ['ASSAF', 'MATARAZZO'],
+  },
+
 
   // Prazos
   {
     id: 'pmr', nome: 'Prazo médio de recebimento', categoria: 'prazos', formato: 'dias',
-    formula: 'Clientes (AC) ÷ Receita líquida de 12 meses × 365',
-    interpretacao: 'Dias, em média, entre a venda e o recebimento. Usa a receita líquida (a bruta virá com a classificação por conta) e o saldo final de clientes.',
-    papeis: ['CLIENTES', 'RECEITA_LIQ'], campos: ['CLI', 'REC', 'dias'],
-    calcular: b => prazo(b.CLI, b.REC, b.dias, 'Receita líquida'),
+    formula: 'Clientes (AC) ÷ Receita bruta de 12 meses × 365\nReceita bruta = Receita líquida − Deduções',
+    interpretacao: 'Dias, em média, entre a venda e o recebimento. Usa a receita bruta, que é o valor faturado (com os impostos que o cliente paga). Sem as deduções marcadas no plano, a receita bruta fica igual à líquida e o prazo sai um pouco maior.',
+    papeis: ['CLIENTES', 'RECEITA_LIQ'], campos: ['CLI', 'REC', 'DEDUC', 'REC_BRUTA', 'dias'],
+    calcular: b => prazo(b.CLI, b.REC_BRUTA, b.dias, 'Receita bruta'),
     referencias: ['ASSAF', 'MATARAZZO'],
   },
   {
@@ -354,7 +403,27 @@ export const INDICADORES: IndicadorDef[] = [
     calcular: b => div(ebit(b), b.REC, 'Receita líquida'),
     faixa: positivo, faixaTexto: 'Negativa: ruim.',
     referencias: ['ASSAF'],
+  },  {
+    id: 'ebitda', nome: 'EBITDA', categoria: 'margens', formato: 'moeda',
+    formula: 'EBIT + Depreciação, amortização e exaustão (12 meses)\nEBIT = Lucro líquido − Resultado financeiro − IR e CS',
+    interpretacao: 'Geração de caixa da operação antes de juros, tributos sobre o lucro, depreciação e amortização. Aproxima o caixa operacional, mas não considera a variação do capital de giro nem os investimentos.',
+    papeis: ['RES_FINANCEIRO', 'IR_CS', 'DEPRECIACAO_AMORT'],
+    campos: ['LL', 'RESFIN', 'IRCS', 'DEPREC'],
+    calcular: b => { const e = ebitda(b); return e == null ? { erro: SEM_PERIODO } : { valor: e } },
+    faixa: positivo, faixaTexto: 'Positivo: bom; negativo: ruim.',
+    referencias: ['ASSAF'],
   },
+  {
+    id: 'm_ebitda', nome: 'Margem EBITDA', categoria: 'margens', formato: 'pct',
+    formula: 'EBITDA ÷ Receita líquida',
+    interpretacao: 'Geração de caixa operacional para cada R$ 1 de receita. Permite comparar empresas com níveis diferentes de imobilizado e de dívida.',
+    papeis: ['RECEITA_LIQ', 'RES_FINANCEIRO', 'IR_CS', 'DEPRECIACAO_AMORT'],
+    campos: ['LL', 'RESFIN', 'IRCS', 'DEPREC', 'REC'],
+    calcular: b => div(ebitda(b), b.REC, 'Receita líquida'),
+    faixa: positivo, faixaTexto: 'Negativa: ruim.',
+    referencias: ['ASSAF'],
+  },
+
   {
     id: 'ml', nome: 'Margem líquida', categoria: 'margens', formato: 'pct',
     formula: 'Lucro líquido ÷ Receita líquida',
@@ -450,7 +519,24 @@ export const INDICADORES: IndicadorDef[] = [
     papeis: ['RES_FINANCEIRO', 'RECEITA_LIQ'], campos: ['RESFIN', 'REC'],
     calcular: b => div(b.RESFIN, b.REC, 'Receita líquida'),
     referencias: ['ASSAF'],
+  },  {
+    id: 'despfin_rec', nome: 'Despesas financeiras ÷ Receita', categoria: 'resultado', formato: 'pct',
+    formula: 'Despesas financeiras ÷ Receita líquida',
+    interpretacao: 'Quanto da receita vai para juros, encargos e demais despesas financeiras, sem descontar as receitas financeiras.',
+    papeis: ['RECEITA_LIQ', 'DESP_FINANCEIRA'], campos: ['DESPFIN', 'REC'],
+    calcular: b => div(b.DESPFIN == null ? null : -b.DESPFIN, b.REC, 'Receita líquida'),
+    faixa: menorMelhor(0.03, 0.08), faixaTexto: `Bom ≤ 3%; atenção entre 3% e 8%; ruim > 8%. ${GENERICA}`,
+    referencias: ['ASSAF'],
   },
+  {
+    id: 'deduc_rec', nome: 'Deduções ÷ Receita bruta', categoria: 'resultado', formato: 'pct',
+    formula: 'Deduções da receita ÷ Receita bruta\nReceita bruta = Receita líquida − Deduções',
+    interpretacao: 'Peso dos impostos sobre vendas, devoluções e abatimentos sobre o faturamento. Varia com o regime tributário e o setor; aumento sem mudança de regime pode indicar mais devoluções ou descontos.',
+    papeis: ['RECEITA_LIQ', 'DEDUCAO_RECEITA'], campos: ['DEDUC', 'REC', 'REC_BRUTA'],
+    calcular: b => div(b.DEDUC == null ? null : -b.DEDUC, b.REC_BRUTA, 'Receita bruta'),
+    referencias: ['ASSAF', 'IUDICIBUS'],
+  },
+
   {
     id: 'aliq_ir', nome: 'Alíquota efetiva de IR e CS', categoria: 'resultado', formato: 'pct',
     formula: 'IR e CS ÷ Lucro antes do IR e CS',

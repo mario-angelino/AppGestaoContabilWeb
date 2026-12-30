@@ -12,10 +12,17 @@ import {
   AlignmentType,
   ShadingType,
   BorderStyle,
+  Footer,
+  PageNumber,
+  VerticalAlign, LineRuleType,
 } from 'docx'
-import { isPLSg, fmtMoeda, periodoLabel, type CalcDFResult } from './dfUtils'
+import type { CalcDFResult } from './dfUtils'
 import type { DFParams } from './dfData'
 import { getLogoUrl } from './logoUtils'
+import {
+  COMPACTO_DF, RODAPE_NE, montarDFs, nomeArquivoDF, notaValores, paginasDF, periodosDF, rotuloColuna, textosCapa,
+  type BlocoDF, type Borda, type ExtrasDF, type PeriodoCol,
+} from './dfLayout'
 
 export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
@@ -86,142 +93,207 @@ export function cell(text: string, opts: { bold?: boolean; align?: typeof Alignm
   })
 }
 
-function headerRow(cols: string[]): TableRow {
-  return new TableRow({
-    children: cols.map(c => cell(c, { bold: true, shading: '1E1E78', color: 'FFFFFF', align: cols.indexOf(c) > 0 ? AlignmentType.RIGHT : undefined })),
+// ── DFs no padrão do modelo (docs/.Modelo_DFs); linhas vêm de dfLayout.ts ──
+
+const F_DF = 'Arial'
+const SZ_DF = 24          // 12 pt
+const SZ_DATA = 18        // 9 pt
+const LARGURA_UTIL = 9638 // A4 − margens de 2 cm
+const COL_VALOR = 1600
+const COL_ESPACO = 200
+const RECUO_DXA = [0, 284, 851]
+const SEM_BORDA = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }
+const LINHA = { style: BorderStyle.SINGLE, size: 4, color: '000000' }
+const LINHA_DUPLA = { style: BorderStyle.DOUBLE, size: 4, color: '000000' }
+
+function celulaDF(texto: string, largura: number, o: {
+  negrito?: boolean; sublinhado?: boolean; direita?: boolean; centro?: boolean; recuo?: number; tamanho?: number
+  topo?: boolean; base?: Borda; meia?: boolean; embaixo?: boolean; denso?: boolean
+} = {}): TableCell {
+  return new TableCell({
+    width: { size: largura, type: WidthType.DXA },
+    verticalAlign: o.embaixo ? VerticalAlign.BOTTOM : undefined,
+    borders: {
+      top: o.topo ? LINHA : SEM_BORDA,
+      bottom: o.base === 'dupla' ? LINHA_DUPLA : o.base === 'simples' ? LINHA : SEM_BORDA,
+      left: SEM_BORDA,
+      right: SEM_BORDA,
+    },
+    margins: { left: 60, right: 60 },
+    children: [new Paragraph({
+      alignment: o.direita ? AlignmentType.RIGHT : o.centro ? AlignmentType.CENTER : AlignmentType.LEFT,
+      indent: o.recuo ? { left: o.recuo } : undefined,
+      // denso (DFC): altura exata de 12,5 pt por linha, como no PDF
+      spacing: o.meia ? { before: 0, after: 0, line: o.denso ? 120 : 160 }
+        : o.denso ? { before: 0, after: 0, line: 250, lineRule: LineRuleType.EXACT } : { before: 45, after: 45 },
+      children: texto ? [new TextRun({
+        text: texto, bold: o.negrito, underline: o.sublinhado ? {} : undefined, font: F_DF, size: o.tamanho ?? SZ_DF,
+      })] : [],
+    })],
   })
 }
 
-export async function gerarDREdocx(params: DFParams, df1: CalcDFResult, df2?: CalcDFResult, emMilhares = false): Promise<void> {
-  const hasDual = !!df2
-  const tituloDRE = params.periodo1
-    ? `Demonstração do Resultado dos exercícios findos em ${dataExtenso(params.periodo1.mes, params.periodo1.ano)} e ${dataExtenso(params.periodo2.mes, params.periodo2.ano)}`
-    : `Demonstração do Resultado do exercício findo em ${dataExtenso(params.periodo2.mes, params.periodo2.ano)}`
-  const bodyHeader = buildDocxBodyHeader(params, tituloDRE, emMilhares)
-  const pageHeader = await buildPageHeader(params)
-
-  const F = 'Arial'
-  const S = 24 // 12pt em half-points
-  const fmt = (v: number) => fmtMoeda(emMilhares ? v / 1000 : v, 0)
-
-  // Estrutura: [Descrição | Nota Explicativa | spacer | período1 | (spacer | período2 — só hasDual)]
-  const hdrChildren = [
-    cell('Descrição', { bold: true, shading: '1E1E78', color: 'FFFFFF', font: F, size: S }),
-    cell('Nota Explicativa', { bold: true, shading: '1E1E78', color: 'FFFFFF', font: F, size: 18 }),
-    cell('', { shading: '1E1E78', font: F, size: S }),
-    cell(hasDual ? periodoLabel(params.periodo1!) : periodoLabel(params.periodo2), { bold: true, shading: '1E1E78', color: 'FFFFFF', align: AlignmentType.RIGHT, font: F, size: S }),
-    ...(hasDual ? [
-      cell('', { shading: '1E1E78', font: F, size: S }),
-      cell(periodoLabel(params.periodo2), { bold: true, shading: '1E1E78', color: 'FFFFFF', align: AlignmentType.RIGHT, font: F, size: S }),
-    ] : []),
+/** Cabeçalho do corpo no padrão do modelo: razão social, título, unidade e a linha grossa. */
+function cabecalhoModelo(params: DFParams, titulo: string, emMilhares: boolean, novaPagina: boolean): Paragraph[] {
+  const run = (text: string, bold = false) => new TextRun({ text, bold, font: F_DF, size: SZ_DF })
+  return [
+    new Paragraph({ pageBreakBefore: novaPagina, children: [run(params.empresa.razao_social.toUpperCase(), true)] }),
+    new Paragraph({ spacing: { before: 60 }, children: [run(titulo, true)] }),
+    new Paragraph({
+      spacing: { before: 60, after: 360 },
+      border: { bottom: { style: BorderStyle.SINGLE, size: 18, color: '000000', space: 4 } },
+      children: [run(notaValores(emMilhares))],
+    }),
   ]
-  const rows: TableRow[] = [new TableRow({ children: hdrChildren })]
-
-  for (const g of df1.gruposResultado) {
-    for (const item of g.itens) {
-      const saldo2 = hasDual ? (df2!.gruposResultado.flatMap(g2 => g2.itens).find(i => i.id === item.id)?.saldo ?? 0) : 0
-      if (item.saldo === 0 && saldo2 === 0) continue
-      const bold = item.isCalculada ? true : undefined
-
-      const rowChildren = [
-        cell(item.desc_bp_dre, { font: F, size: S, bold }),
-        cell('', { font: F, size: S }),
-        cell('', { font: F, size: S }),
-        cell(fmt(item.saldo), { align: AlignmentType.RIGHT, font: F, size: S, bold }),
-        ...(hasDual ? [
-          cell('', { font: F, size: S }),
-          cell(fmt(saldo2), { align: AlignmentType.RIGHT, font: F, size: S, bold }),
-        ] : []),
-      ]
-      rows.push(new TableRow({ children: rowChildren }))
-    }
-  }
-
-  const totalChildren = [
-    cell('RESULTADO', { bold: true, shading: 'DCE6FF', font: F, size: S }),
-    cell('', { shading: 'DCE6FF', font: F, size: S }),
-    cell('', { shading: 'DCE6FF', font: F, size: S }),
-    cell(fmt(df1.totalResultado), { bold: true, shading: 'DCE6FF', align: AlignmentType.RIGHT, font: F, size: S }),
-    ...(hasDual ? [
-      cell('', { shading: 'DCE6FF', font: F, size: S }),
-      cell(fmt(df2!.totalResultado), { bold: true, shading: 'DCE6FF', align: AlignmentType.RIGHT, font: F, size: S }),
-    ] : []),
-  ]
-  rows.push(new TableRow({ children: totalChildren }))
-
-  // Larguras em twips — área útil A4: 11906 - 2×1134 = 9638
-  // NE=2,0cm(1134), spacer=0,3cm(170), valor=3,3cm(1871), sep=0,3cm(170)
-  const colWidths: number[] = hasDual
-    ? [4422, 1134, 170, 1871, 170, 1871]  // soma = 9638
-    : [6463, 1134, 170, 1871]              // soma = 9638
-
-  const table = new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, columnWidths: colWidths, rows })
-
-  const doc = new Document({ sections: [{ properties: { page: { margin: { top: 1276, bottom: 1276, left: 1134, right: 1134 } } }, headers: pageHeader ? { default: pageHeader } : undefined, children: [...bodyHeader, table] }] })
-  const blob = await Packer.toBlob(doc)
-  downloadBlob(blob, `DRE_${params.empresa.abreviacao}_${params.periodo2.anoVigencia}.docx`)
 }
 
-export async function gerarBPdocx(params: DFParams, df1: CalcDFResult, df2?: CalcDFResult, emMilhares = false): Promise<void> {
-  const hasDual = !!df2
-  const numCols = hasDual ? 3 : 2
-  const tituloBP = params.periodo1
-    ? `Balanço Patrimonial em ${dataExtenso(params.periodo1.mes, params.periodo1.ano)} e ${dataExtenso(params.periodo2.mes, params.periodo2.ano)}`
-    : `Balanço Patrimonial em ${dataExtenso(params.periodo2.mes, params.periodo2.ano)}`
-  const header = buildDocxBodyHeader(params, tituloBP, emMilhares)
+function rodapeModelo(): Footer {
+  return new Footer({
+    children: [
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [new TextRun({ text: RODAPE_NE, font: F_DF, size: 22 })],
+      }),
+      new Paragraph({
+        alignment: AlignmentType.RIGHT,
+        children: [new TextRun({ children: [PageNumber.CURRENT], font: F_DF, size: 22 })],
+      }),
+    ],
+  })
+}
+
+const SZ_COMPACTO = 20                                   // 10 pt
+const COL_TEXTO_COMPACTO = Math.round(COMPACTO_DF.colTexto * 56.7)   // mm → dxa
+const COL_ESPACO_COMPACTO = 113
+
+function tabelaDF(bloco: BlocoDF, periodos: PeriodoCol[]): Table {
+  const cab = bloco.cabecalhos ?? (bloco.datas ?? periodos).map(rotuloColuna)
+  const n = cab.length
+  const espaco = bloco.cabecalhos ? COL_ESPACO_COMPACTO : COL_ESPACO
+  const colValor = bloco.cabecalhos ? Math.floor((LARGURA_UTIL - COL_TEXTO_COMPACTO - espaco) / n) : COL_VALOR
+  const colDesc = LARGURA_UTIL - espaco - colValor * n
+  const larguras = [colDesc, espaco, ...cab.map(() => colValor)]
+  const tamanho = bloco.compacto || bloco.denso ? SZ_COMPACTO : SZ_DF
+  const denso = bloco.denso
+  const rows: TableRow[] = [
+    new TableRow({
+      tableHeader: true,
+      children: [
+        celulaDF(bloco.rotulo, colDesc, { negrito: true, sublinhado: true, embaixo: true }),
+        celulaDF('', espaco),
+        ...cab.map(c => celulaDF(c, colValor, { negrito: true, centro: true, tamanho: SZ_DATA, base: 'simples', embaixo: true })),
+      ],
+    }),
+    new TableRow({ children: larguras.map(w => celulaDF('', w, { meia: bloco.denso, denso: bloco.denso })) }),
+  ]
+  for (const l of bloco.linhas) {
+    rows.push(new TableRow({
+      cantSplit: true,
+      children: [
+        celulaDF(l.texto, colDesc, { negrito: l.negrito, sublinhado: l.sublinhado, recuo: RECUO_DXA[l.recuo ?? 0], meia: l.espaco, tamanho, denso }),
+        celulaDF('', espaco, { meia: l.espaco, denso }),
+        ...l.valores.map(v => celulaDF(v, colValor, {
+          negrito: l.negrito, direita: true, topo: l.topo, base: l.base, meia: l.espaco, tamanho, embaixo: bloco.compacto, denso,
+        })),
+      ],
+    }))
+  }
+  return new Table({
+    width: { size: LARGURA_UTIL, type: WidthType.DXA },
+    columnWidths: larguras,
+    borders: {
+      top: SEM_BORDA, bottom: SEM_BORDA, left: SEM_BORDA, right: SEM_BORDA,
+      insideHorizontal: SEM_BORDA, insideVertical: SEM_BORDA,
+    },
+    rows,
+  })
+}
+
+const PAGINA_A4 = { size: { width: 11906, height: 16838 }, margin: { top: 1440, bottom: 1440, left: 1134, right: 1134, header: 709, footer: 295 } }
+
+function rodapeSoNumero(): Footer {
+  return new Footer({
+    children: [new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      children: [new TextRun({ children: [PageNumber.CURRENT], font: F_DF, size: 22 })],
+    })],
+  })
+}
+
+/** Capa no padrão do modelo: linha, chamada, razão social em negrito, data, linha (Arial 18). */
+function capaModelo(params: DFParams): Paragraph[] {
+  const c = textosCapa(params)
+  const run = (text: string, bold = false) => new TextRun({ text, bold, font: F_DF, size: 36 })
+  const linha = { style: BorderStyle.SINGLE, size: 18, color: '000000', space: 12 }
+  return [
+    new Paragraph({ spacing: { before: 1800, after: 240 }, border: { bottom: linha }, children: [] }),
+    new Paragraph({ spacing: { before: 120, after: 360 }, children: [run(c.chamada)] }),
+    new Paragraph({ spacing: { after: 360 }, children: [run(c.empresa, true)] }),
+    new Paragraph({ spacing: { after: 120 }, border: { bottom: linha }, children: [run(c.data)] }),
+  ]
+}
+
+/** Índice ("Conteúdo"): nome da DF à esquerda, página à direita. */
+function indiceModelo(itens: { nome: string; pagina: number }[]): (Paragraph | Table)[] {
+  const run = (text: string, bold = false) => new TextRun({ text, bold, font: F_DF, size: SZ_DF })
+  const larg = [LARGURA_UTIL - 800, 800]
+  const cel = (texto: string, w: number, direita = false) => new TableCell({
+    width: { size: w, type: WidthType.DXA },
+    borders: { top: SEM_BORDA, bottom: SEM_BORDA, left: SEM_BORDA, right: SEM_BORDA },
+    children: [new Paragraph({ alignment: direita ? AlignmentType.RIGHT : AlignmentType.LEFT, spacing: { before: 180, after: 180 }, children: [run(texto)] })],
+  })
+  return [
+    new Paragraph({ spacing: { before: 600, after: 900 }, children: [run('Conteúdo', true)] }),
+    new Table({
+      width: { size: LARGURA_UTIL, type: WidthType.DXA },
+      columnWidths: larg,
+      borders: { top: SEM_BORDA, bottom: SEM_BORDA, left: SEM_BORDA, right: SEM_BORDA, insideHorizontal: SEM_BORDA, insideVertical: SEM_BORDA },
+      rows: itens.map(it => new TableRow({ children: [cel(it.nome, larg[0]), cel(String(it.pagina), larg[1], true)] })),
+    }),
+  ]
+}
+
+/** Linhas que o título ocupa no PDF (≈ 85 caracteres por linha em Arial 12 negrito na largura útil). */
+const linhasDoTitulo = (t: string) => Math.max(1, Math.ceil(t.length / 85))
+
+/**
+ * Imprime as DFs escolhidas num Word só. Com mais de uma, abre com capa e índice
+ * e segue a ordem do modelo (BP, DRE, DRA, DMPL, DFC). As páginas do índice são
+ * calculadas pela mesma regra de quebra do PDF.
+ */
+export async function gerarDFsDocx(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, emMilhares: boolean,
+  extras: ExtrasDF = {}): Promise<void> {
+  const lista = montarDFs(params, dfs, siglas, emMilhares, extras)
+  if (lista.length === 0) return
+  const conjunto = lista.length > 1
+  const periodos = periodosDF(params)
   const pageHeader = await buildPageHeader(params)
-  const fmt = (v: number) => fmtMoeda(emMilhares ? v / 1000 : v, 0)
+  const headers = pageHeader ? { default: pageHeader } : undefined
 
-  const head = hasDual
-    ? [periodoLabel(params.periodo1!), periodoLabel(params.periodo2)]
-    : [periodoLabel(params.periodo2)]
+  const corpo = lista.flatMap((df, d) => df.blocos.flatMap((b, i) => [
+    ...cabecalhoModelo(params, df.titulo, emMilhares, d > 0 || i > 0),
+    tabelaDF(b, periodos),
+  ]))
+  const secaoDFs = { properties: { page: PAGINA_A4 }, headers, footers: { default: rodapeModelo() }, children: corpo }
 
-  const rows: TableRow[] = [headerRow(['Descrição', ...head])]
-
-  for (const g of df1.gruposBP) {
-    const label = g.subgrupo.desc_subgrupo
-      ? `${g.subgrupo.sigla_subgrupo} — ${g.subgrupo.desc_subgrupo}`
-      : g.subgrupo.sigla_subgrupo
-    rows.push(new TableRow({ children: [cell(label, { bold: true, shading: 'D2D7EB', colSpan: numCols })] }))
-
-    for (const item of g.itens) {
-      if (hasDual) {
-        const saldo2 = df2!.gruposBP.flatMap(g2 => g2.itens).find(i => i.id === item.id)?.saldo ?? 0
-        rows.push(new TableRow({ children: [cell(item.desc_bp_dre), cell(fmt(item.saldo), { align: AlignmentType.RIGHT }), cell(fmt(saldo2), { align: AlignmentType.RIGHT })] }))
-      } else {
-        rows.push(new TableRow({ children: [cell(item.desc_bp_dre), cell(fmt(item.saldo), { align: AlignmentType.RIGHT })] }))
-      }
-    }
-
-    if (isPLSg(g.subgrupo)) {
-      const resultCells = hasDual
-        ? [cell('Resultado do Período', { italics: true, color: '283C8C' }), cell(fmt(df1.totalResultado), { italics: true, color: '283C8C', align: AlignmentType.RIGHT }), cell(fmt(df2!.totalResultado), { italics: true, color: '283C8C', align: AlignmentType.RIGHT })]
-        : [cell('Resultado do Período', { italics: true, color: '283C8C' }), cell(fmt(df1.totalResultado), { italics: true, color: '283C8C', align: AlignmentType.RIGHT })]
-      rows.push(new TableRow({ children: resultCells }))
-    }
-
-    const subtotal1 = isPLSg(g.subgrupo) ? g.subtotal + df1.totalResultado : g.subtotal
-    const g2 = df2?.gruposBP.find(x => x.subgrupo.id === g.subgrupo.id)
-    const subtotal2 = g2 ? (isPLSg(g.subgrupo) ? g2.subtotal + df2!.totalResultado : g2.subtotal) : 0
-
-    const subtotalCells = hasDual
-      ? [cell(`Subtotal ${g.subgrupo.sigla_subgrupo}`, { bold: true, shading: 'F0F2F8' }), cell(fmt(subtotal1), { bold: true, shading: 'F0F2F8', align: AlignmentType.RIGHT }), cell(fmt(subtotal2), { bold: true, shading: 'F0F2F8', align: AlignmentType.RIGHT })]
-      : [cell(`Subtotal ${g.subgrupo.sigla_subgrupo}`, { bold: true, shading: 'F0F2F8' }), cell(fmt(subtotal1), { bold: true, shading: 'F0F2F8', align: AlignmentType.RIGHT })]
-    rows.push(new TableRow({ children: subtotalCells }))
+  let sections
+  if (conjunto) {
+    let pagina = 3
+    const itens = lista.map(df => {
+      const it = { nome: df.nome, pagina }
+      pagina += paginasDF(df, linhasDoTitulo(df.titulo))
+      return it
+    })
+    sections = [
+      { properties: { page: PAGINA_A4 }, headers, footers: { default: new Footer({ children: [] }) }, children: capaModelo(params) },
+      { properties: { page: PAGINA_A4 }, headers, footers: { default: rodapeSoNumero() }, children: indiceModelo(itens) },
+      secaoDFs,
+    ]
+  } else {
+    sections = [secaoDFs]
   }
 
-  const totalAtivoCells = hasDual
-    ? [cell('Total Ativo', { bold: true }), cell(fmt(df1.totalAtivo), { bold: true, align: AlignmentType.RIGHT }), cell(fmt(df2!.totalAtivo), { bold: true, align: AlignmentType.RIGHT })]
-    : [cell('Total Ativo', { bold: true }), cell(fmt(df1.totalAtivo), { bold: true, align: AlignmentType.RIGHT })]
-  const totalPassivoCells = hasDual
-    ? [cell('Total Passivo + PL', { bold: true }), cell(fmt(df1.totalPassivoEPL), { bold: true, align: AlignmentType.RIGHT }), cell(fmt(df2!.totalPassivoEPL), { bold: true, align: AlignmentType.RIGHT })]
-    : [cell('Total Passivo + PL', { bold: true }), cell(fmt(df1.totalPassivoEPL), { bold: true, align: AlignmentType.RIGHT })]
-  rows.push(new TableRow({ children: totalAtivoCells }))
-  rows.push(new TableRow({ children: totalPassivoCells }))
-
-  const table = new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows })
-
-  const doc = new Document({ sections: [{ properties: { page: { margin: { top: 1276, bottom: 1276, left: 1134, right: 1134 } } }, headers: pageHeader ? { default: pageHeader } : undefined, children: [...header, table] }] })
-  const blob = await Packer.toBlob(doc)
-  downloadBlob(blob, `BP_${params.empresa.abreviacao}_${params.periodo2.anoVigencia}.docx`)
+  const doc = new Document({ styles: { default: { document: { run: { font: F_DF, size: SZ_DF } } } }, sections })
+  downloadBlob(await Packer.toBlob(doc), nomeArquivoDF(conjunto ? 'DFs' : lista[0].sigla, params, 'docx'))
 }
+

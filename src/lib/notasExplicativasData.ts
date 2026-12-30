@@ -1,4 +1,5 @@
 import { supabase } from './supabase'
+import { copiarDetalhes } from './notaDetalhe'
 import type { NotaWrapper, NotaCampo, NotaCampoOperando, LinhaLivre } from './dfUtils'
 
 export const TIPOS_ESPECIAIS = {
@@ -486,6 +487,10 @@ export async function clonarNotaParaPeriodo(idNota: number, anoDestino: number, 
       await setNotaCampoOperandos(novoId, ops)
     }
   }
+
+  // detalhes de linha (Fase 25): as contas são casadas pelos dígitos no destino; o que não
+  // casar aparece como diferença no detalhe
+  if (origem.tipo === 'quadro') await copiarDetalhes(idNota, nova.id)
 
   return { ok: true, novaId: nova.id }
 }

@@ -2,10 +2,10 @@ import { useMemo } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { montarConjuntosBpDre, useBpDreLinks, type ResumoRow } from '../Dashboard/useDashboard'
-import { agregarResumo, type TotaisPorAno } from './base'
+import { agregarContas, agregarResumo, type ContaRow, type TotaisPorAno } from './base'
 
 interface BpDrePapel { id: number; id_class_indicador: number | null }
-interface ClassIndicador { id: number; sigla_indicador: string }
+interface ClassIndicador { id: number; sigla_indicador: string; nivel: number }
 
 /** Papel (sigla_indicador) de cada item de BP/DRE e o conjunto de papéis já usados. */
 function usePapeis() {
@@ -18,9 +18,9 @@ function usePapeis() {
     },
   })
   const cat = useQuery({
-    queryKey: ['class_indicador'],
+    queryKey: ['class_indicador', 'siglas'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('class_indicador').select('id, sigla_indicador')
+      const { data, error } = await supabase.from('class_indicador').select('id, sigla_indicador, nivel')
       if (error) throw error
       return data as ClassIndicador[]
     },
@@ -91,25 +91,50 @@ export function useIndicadoresData(ano: number, anosDisponiveis: number[], empre
     })),
   })
 
+  // contas marcadas com papel de nível 2 (§1-K): depreciação, despesas financeiras, deduções
+  const contas = useQueries({
+    queries: anos.map(a => ({
+      queryKey: ['ind_contas', a, empresaIds],
+      queryFn: async () => {
+        const { data, error } = await supabase.rpc('fn_indicadores_conta', { p_ano: a, p_empresas: empresaIds })
+        if (error) throw error
+        return (data ?? []) as ContaRow[]
+      },
+      enabled,
+    })),
+  })
+
   const resumosData = resumos.map(r => r.data)
+  const contasData = contas.map(r => r.data)
   const totais: TotaisPorAno = useMemo(() => {
     const { dreSet, plSet } = montarConjuntosBpDre(links.data ?? [])
     const m: TotaisPorAno = new Map()
     anos.forEach((a, i) => {
       const rows = resumosData[i]
-      if (rows) m.set(a, agregarResumo(rows, dreSet, plSet, papeis.papelDoBpDre))
+      if (!rows) return
+      const porMes = agregarResumo(rows, dreSet, plSet, papeis.papelDoBpDre)
+      agregarContas(porMes, contasData[i] ?? [])
+      m.set(a, porMes)
     })
     return m
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [links.data, papeis.papelDoBpDre, anos, resumos.map(r => r.dataUpdatedAt).join()])
+  }, [links.data, papeis.papelDoBpDre, anos, resumos.map(r => r.dataUpdatedAt).join(), contas.map(r => r.dataUpdatedAt).join()])
 
-  const isLoading = enabled && (links.isLoading || papeis.isLoading || meses.isLoading || resumos.some(r => r.isLoading))
-  const error = links.error ?? papeis.error ?? meses.error ?? resumos.find(r => r.error)?.error ?? null
+  // papel de nível 2 conta como "mapeado" quando alguma conta das empresas escolhidas o usa
+  const papeisMapeados = useMemo(() => {
+    const s = new Set(papeis.papeisMapeados)
+    for (const rows of contasData) for (const r of rows ?? []) s.add(r.sigla_indicador)
+    return s
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [papeis.papeisMapeados, contas.map(r => r.dataUpdatedAt).join()])
+
+  const isLoading = enabled && (links.isLoading || papeis.isLoading || meses.isLoading || resumos.some(r => r.isLoading) || contas.some(r => r.isLoading))
+  const error = links.error ?? papeis.error ?? meses.error ?? resumos.find(r => r.error)?.error ?? contas.find(r => r.error)?.error ?? null
 
   return {
     totais,
     meses: meses.data ?? [],
-    papeisMapeados: papeis.papeisMapeados,
+    papeisMapeados,
     isLoading,
     error: error as Error | null,
   }

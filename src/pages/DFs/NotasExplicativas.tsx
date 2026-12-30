@@ -17,6 +17,11 @@ import {
 } from '../../lib/notasExplicativasData'
 import { type NotaParaImpressao } from '../../lib/gerarNotasExport'
 import NotaQuadroView, { ResumoAtivoPassivo } from './NotaQuadroView'
+import MapaImobView from './MapaImobView'
+import NotaDetalheModal from './NotaDetalheModal'
+import { blocoComoQuadro, fetchDetalhesNotas, linhaDetalhavel, montarDetalhes, type BlocoDetalhe, type CtxDetalhe, type DetalheGravado, type LinhaDetalhavel } from '../../lib/notaDetalhe'
+import type { NotaQuadro, NotaQuadroLinha } from '../../lib/dfUtils'
+import { useMapaImob } from './useMapaImob'
 import NotaQuadroAgrupadoView from './NotaQuadroAgrupadoView'
 import ImprimirNotasModal from './ImprimirNotasModal'
 import RichTextEditor from '../../components/RichTextEditor'
@@ -124,6 +129,12 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
     enabled: idsNota.length > 0,
   })
 
+  const { data: detalhesTodos = [] } = useQuery({
+    queryKey: ['nota_detalhe', idsNota],
+    queryFn: () => fetchDetalhesNotas(idsNota),
+    enabled: idsNota.length > 0,
+  })
+
   const [novaCapaId, setNovaCapaId] = useState<number | ''>('')
   const [criando, setCriando] = useState(false)
   const [mostrarCriarQuadro, setMostrarCriarQuadro] = useState(false)
@@ -197,15 +208,22 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           resultadoDreInicial,
         )
       : []
+    const modoNota: ModoAgrupamento = nota.fl_agrupar ? 'cnc' : nota.fl_agrupar_ap ? 'ap' : 'nenhum'
+    const agrupado = (modoNota === 'cnc' && podeAgruparCNC(quadros)) || (modoNota === 'ap' && podeAgruparAP(quadros))
+    const det = montarDetalhes(quadros, detalhesTodos.filter(d => d.idNota === nota.id), {
+      planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial,
+      wrappers: wrappersDaNota, allowedBpDreId: nota.id_class_bp_dre ?? undefined,
+    }, agrupado)
     return {
       id: nota.id,
       numeroNota: nota.numero_nota,
+      detalhes: det.blocos,
       titulo: nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? nota.titulo ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`),
       tipo: nota.tipo,
       textoAntes: nota.texto_antes ?? '',
       textoDepois: nota.texto_depois ?? '',
-      quadros,
-      modoAgrupamento: (nota.fl_agrupar ? 'cnc' : nota.fl_agrupar_ap ? 'ap' : 'nenhum') as ModoAgrupamento,
+      quadros: det.quadros,
+      modoAgrupamento: modoNota,
     }
   })
 
@@ -268,6 +286,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   function invalidate() {
     queryClient.invalidateQueries({ queryKey: ['notas_explicativas'] })
     queryClient.invalidateQueries({ queryKey: ['notas_explicativas_itens'] })
+    queryClient.invalidateQueries({ queryKey: ['nota_detalhe'] })
     queryClient.invalidateQueries({ queryKey: ['nota_wrappers_selecionados_batch'] })
     queryClient.invalidateQueries({ queryKey: ['nota_wrappers_selecionados'] })
     // batches usados na montagem da impressão (quadro livre + campos calculados)
@@ -508,6 +527,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           planoItensInicial={planoItensInicial}
           bItemsInicial={bItemsInicial}
           params={params}
+          detalhes={detalhesTodos.filter(d => d.idNota === notaEditando.id)}
           onSaved={invalidate}
           onClose={() => setEditandoId(null)}
         />
@@ -766,13 +786,15 @@ interface NotaCardProps {
   planoItensInicial?: PlanoItem[]
   bItemsInicial?: BalanceteItem[]
   params: DFParams
+  detalhes: DetalheGravado[]
   onSaved: () => void
   onClose: () => void
 }
 
 function NotaCard({
-  nota, itensVinculados, classNotas, classBpDres, wrappers, links, planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial, params, onSaved, onClose,
+  nota, itensVinculados, classNotas, classBpDres, wrappers, links, planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial, params, detalhes, onSaved, onClose,
 }: NotaCardProps) {
+  const [editDetalhe, setEditDetalhe] = useState<{ linha: LinhaDetalhavel; desc: string } | null>(null)
   const isTexto = nota.tipo === 'texto'
   const isQuadro = nota.tipo === 'quadro'
   const isEspecial = !isTexto && !isQuadro
@@ -937,7 +959,7 @@ function NotaCard({
   const nomesNe = useMemo(() => new Map(classNotas.map(c => [c.id, c.desc_ne])), [classNotas])
   const nomesBp = useMemo(() => new Map(classBpDres.map(c => [c.id, c.desc_bp_dre])), [classBpDres])
 
-  const quadros = isQuadroLivre
+  const quadrosBase = isQuadroLivre
     ? computeQuadroLivre(
         linhasLivre,
         planoItensFinal,
@@ -966,9 +988,19 @@ function NotaCard({
       resultadoDreInicial,
     ) : []
 
-  const podeCnc = isQuadro && podeAgruparCNC(quadros)
-  const podeAp = isQuadro && podeAgruparAP(quadros)
+  const podeCnc = isQuadro && podeAgruparCNC(quadrosBase)
+  const podeAp = isQuadro && podeAgruparAP(quadrosBase)
   const modoEfetivo: ModoAgrupamento = modo === 'cnc' && podeCnc ? 'cnc' : modo === 'ap' && podeAp ? 'ap' : 'nenhum'
+  // detalhamento das linhas (Fase 25): letras nas linhas detalhadas + blocos abaixo do quadro
+  const ctxDetalhe: CtxDetalhe = {
+    planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial,
+    wrappers: wrappersSelecionadosFiltrados, allowedBpDreId: nota.id_class_bp_dre ?? undefined,
+  }
+  const { quadros, blocos } = montarDetalhes(quadrosBase, detalhes, ctxDetalhe, modoEfetivo !== 'nenhum')
+  const abrirDetalhe = (q: NotaQuadro, l: NotaQuadroLinha) => {
+    const ld = linhaDetalhavel(q, l)
+    if (ld) setEditDetalhe({ linha: ld, desc: l.desc_ne.replace(/\s\([a-z]+\)$/, '') })
+  }
   const agrupadoData = modoEfetivo !== 'nenhum' ? montarQuadroAgrupado(quadros, modoEfetivo) : null
 
   async function toggleModo(alvo: 'cnc' | 'ap', marcado: boolean) {
@@ -1053,6 +1085,12 @@ function NotaCard({
             params={params}
             bItemsFinal={bItemsFinal}
           />
+        ) : nota.tipo === 'imobilizado' ? (
+          <>
+            <RichTextField label="Texto antes do mapa" value={textoAntes} onChange={v => { setTextoAntes(v); setDirty(true) }} />
+            <NotaImobMapa params={params} />
+            <RichTextField label="Texto depois do mapa" value={textoDepois} onChange={v => { setTextoDepois(v); setDirty(true) }} />
+          </>
         ) : (
           <>
             <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -1170,15 +1208,37 @@ function NotaCard({
             ) : (
               <div className="space-y-4">
                 {quadros.map(q => (
-                  <NotaQuadroView key={q.subgrupo.id} quadro={q} params={params} wrappers={wrappersSelecionadosFiltrados} />
+                  <NotaQuadroView
+                    key={q.subgrupo.id} quadro={q} params={params} wrappers={wrappersSelecionadosFiltrados}
+                    onDetalhar={l => abrirDetalhe(q, l)}
+                    podeDetalhar={l => linhaDetalhavel(q, l) != null}
+                  />
                 ))}
                 <ResumoAtivoPassivo quadros={quadros} params={params} />
               </div>
             )
-          ) : (
+          ) : null}
+          {quadros.length > 0 && blocos.length > 0 && <BlocosDetalhe blocos={blocos} params={params} />}
+          {quadros.length > 0 && modoEfetivo !== 'nenhum' && !isQuadroLivre && (
+            <p className="text-xs text-gray-400">Para incluir ou editar detalhes de linha, desmarque o agrupamento (C/NC ou A/P): os detalhes são por subgrupo.</p>
+          )}
+          {quadros.length === 0 && (
             <p className="text-sm text-gray-400 text-center py-4 border border-dashed border-gray-200 rounded-lg">
               Nenhum quadro com saldo para os itens vinculados no período selecionado.
             </p>
+          )}
+          {editDetalhe && (
+            <NotaDetalheModal
+              idNota={nota.id}
+              linha={editDetalhe.linha}
+              descLinha={editDetalhe.desc}
+              ctx={ctxDetalhe}
+              params={params}
+              existente={detalhes.find(d => d.idSubgrupo === editDetalhe.linha.idSubgrupo
+                && d.idClassNe === editDetalhe.linha.idClassNe && d.idWrapper === editDetalhe.linha.idWrapper)}
+              onClose={() => setEditDetalhe(null)}
+              onSaved={onSaved}
+            />
           )}
 
           {/* Texto depois */}
@@ -1404,6 +1464,42 @@ function CampoRow({ campo, classNeOperandos, bpDreOperandos, outrosCampos, onCha
         })}
         {classNeOperandos.length === 0 && bpDreOperandos.length === 0 && <span className="text-xs text-gray-400">Selecione itens (class_ne ou BP/DRE) acima para usar como operandos.</span>}
       </div>
+    </div>
+  )
+}
+
+// ── Nota "Imobilizado": mapa de movimentação do período do filtro (Fase 24) ──
+function NotaImobMapa({ params }: { params: DFParams }) {
+  const m = useMapaImob(params, true)
+  return (
+    <div className="rounded-lg border border-gray-200 p-4">
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">Mapa de movimentação do imobilizado</p>
+      <MapaImobView
+        trecho={m.trecho}
+        empresaId={params.empresa.id}
+        descricoes={m.descricoes}
+        carregando={m.carregando}
+        erro={m.erro}
+        semContas={m.semContas}
+        semInicio={m.semInicio}
+      />
+    </div>
+  )
+}
+
+// ── Blocos de detalhe abaixo do quadro: "(a) Título", sub-linhas e "Total de …" (Fase 25) ──
+function BlocosDetalhe({ blocos, params }: { blocos: BlocoDetalhe[]; params: DFParams }) {
+  return (
+    <div className="space-y-4">
+      {blocos.map(b => (
+        <div key={b.letra}>
+          <p className="text-sm font-semibold text-gray-800 mb-1">({b.letra}) {b.titulo}</p>
+          {b.naoFecha && (
+            <p className="text-xs text-red-600 mb-1">Este detalhe não fecha mais com a linha do quadro (conta nova com saldo ou conta que saiu da linha). Abra o detalhe da linha e redistribua.</p>
+          )}
+          <NotaQuadroView quadro={blocoComoQuadro(b, !!params.periodo1)} params={params} />
+        </div>
+      ))}
     </div>
   )
 }

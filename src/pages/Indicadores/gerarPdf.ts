@@ -4,7 +4,7 @@
 // Carregado sob demanda pela tela (import dinâmico), para não pesar no bundle inicial.
 import { jsPDF } from 'jspdf'
 import autoTable, { type CellDef, type RowInput } from 'jspdf-autotable'
-import { CATEGORIAS, REFERENCIAS, type Categoria, type Faixa, type Formato, type IndicadorDef } from './catalogo'
+import { CATEGORIAS, REFERENCIAS, textoPendencia, type Categoria, type Faixa, type Formato, type IndicadorDef } from './catalogo'
 import { HORIZONTE, fmtNumero, numero, type Serie } from './serie'
 
 export interface ItemPdf { def: IndicadorDef; serie: Serie; pendentes: string[] }
@@ -99,7 +99,7 @@ function tabelaCategoria(doc: jsPDF, itens: ItemPdf[], y: number): number {
     const nome: CellDef = { content: t(def.nome), styles: { fontStyle: 'bold' } }
     if (pendentes.length > 0) {
       return [nome, {
-        content: t(`Classificação pendente: falta ligar itens de BP/DRE ao papel ${pendentes.join(', ')}.`),
+        content: t(textoPendencia(pendentes)),
         colSpan: HORIZONTE * 2, styles: { textColor: COR_FAIXA.atencao, fontStyle: 'italic', halign: 'left' },
       }]
     }

@@ -14,11 +14,18 @@ export type Sub = 'AC' | 'ANC' | 'PC' | 'PNC' | 'PL' | 'RES'
 
 const zeros = (): Record<Sub, number> => ({ AC: 0, ANC: 0, PC: 0, PNC: 0, PL: 0, RES: 0 })
 
-/** Totais de um mês: por subgrupo e, dentro de cada papel (sigla_indicador), por subgrupo. */
+/**
+ * Totais de um mês: por subgrupo; dentro de cada papel de nível 1 (item de BP/DRE), por subgrupo;
+ * e, em `conta`, o total das contas marcadas com cada papel de nível 2 (fn_indicadores_conta).
+ */
 export interface MesTotais {
   sub: Record<Sub, number>
   papel: Map<string, Record<Sub, number>>
+  conta: Map<string, number>
 }
+
+/** Linha de `fn_indicadores_conta`: total por mês × papel de nível 2 (§1-K). */
+export interface ContaRow { mes: number; sigla_indicador: string; saldo: number }
 
 /** ano → mês → totais */
 export type TotaisPorAno = Map<number, Map<number, MesTotais>>
@@ -41,7 +48,7 @@ export function agregarResumo(
     if (!sub) continue
     const saldo = Number(r.saldo) || 0
     let t = porMes.get(r.mes)
-    if (!t) { t = { sub: zeros(), papel: new Map() }; porMes.set(r.mes, t) }
+    if (!t) { t = { sub: zeros(), papel: new Map(), conta: new Map() }; porMes.set(r.mes, t) }
     t.sub[sub] += saldo
     const papel = papelDoBpDre.get(r.id_class_bp_dre)
     if (papel) {
@@ -51,6 +58,15 @@ export function agregarResumo(
     }
   }
   return porMes
+}
+
+/** Junta os totais das contas marcadas (nível 2) aos meses já agregados. */
+export function agregarContas(porMes: Map<number, MesTotais>, contas: ContaRow[]): void {
+  for (const r of contas) {
+    const t = porMes.get(r.mes)
+    if (!t) continue
+    t.conta.set(r.sigla_indicador, (t.conta.get(r.sigla_indicador) ?? 0) + (Number(r.saldo) || 0))
+  }
 }
 
 /** Valores usados pelas fórmulas. `null` = dado indisponível (ex.: sem o ano anterior). */
@@ -72,6 +88,10 @@ export interface Base {
   // fluxos de 12 meses (ou acumulado anualizado, ver `anualizado`)
   REC: number | null; CUSTO: number | null; DESP: number | null; OUTRAS: number | null
   EQUIV: number | null; RESFIN: number | null; IRCS: number | null; LL: number | null
+  DEPREC: number | null      // depreciação, amortização e exaustão (negativa)
+  DESPFIN: number | null     // despesas financeiras (negativas)
+  DEDUC: number | null       // deduções da receita (negativas)
+  REC_BRUTA: number | null   // receita bruta = receita líquida − deduções
   COMPRAS: number | null     // compras estimadas = custos + estoque final − estoque inicial
   REC_ANT: number | null     // receita do mesmo período um ano antes
   LL_ANT: number | null      // lucro líquido do mesmo período um ano antes
@@ -93,7 +113,9 @@ export const ROTULO_BASE: Record<CampoBase, string> = {
   OUTRAS: 'Outras receitas e despesas operacionais', EQUIV: 'Equivalência patrimonial',
   RESFIN: 'Resultado financeiro', IRCS: 'IR e CS', LL: 'Lucro líquido (12 meses)',
   COMPRAS: 'Compras estimadas (custos + estoque final − estoque inicial)', REC_ANT: 'Receita líquida dos 12 meses anteriores',
-  LL_ANT: 'Lucro líquido dos 12 meses anteriores', dias: 'Dias do período',
+  LL_ANT: 'Lucro líquido dos 12 meses anteriores',
+  DEPREC: 'Depreciação, amortização e exaustão (12 meses)', DESPFIN: 'Despesas financeiras (12 meses)',
+  DEDUC: 'Deduções da receita (12 meses)', REC_BRUTA: 'Receita bruta (12 meses)', dias: 'Dias do período',
   anualizado: 'Fluxos anualizados',
 }
 
@@ -105,6 +127,9 @@ function papelEm(t: MesTotais, sigla: string, ...subs: Sub[]): number {
   if (!p) return 0
   return subs.reduce((s, k) => s + p[k], 0)
 }
+
+/** Fluxo acumulado no ano das contas marcadas com um papel de nível 2. */
+const contaYtd = (sigla: string) => (t: MesTotais) => t.conta.get(sigla) ?? 0
 
 /** Valor de fluxo (resultado) acumulado no ano até o mês. */
 function fluxoYtd(t: MesTotais, sigla: string | null): number {
@@ -147,6 +172,8 @@ export function montarBase(totais: TotaisPorAno, ano: number, mes: number): Base
       ? ((-fluxoYtd(t, 'CUSTO') + EST - estoque(ini)) * 12) / mes
       : -CUSTO.v + EST - estoque(ini)
   }
+  const g = (sigla: string) => fluxoMovel(totais, ano, mes, contaYtd(sigla))?.v ?? null
+  const DEDUC = g('DEDUCAO_RECEITA')
   const ant = (sigla: string | null) => fluxoMovel(totais, ano - 1, mes, papelYtd(sigla))?.v ?? null
 
   return {
@@ -172,6 +199,10 @@ export function montarBase(totais: TotaisPorAno, ano: number, mes: number): Base
     RESFIN: f('RES_FINANCEIRO')?.v ?? null,
     IRCS: f('IR_CS')?.v ?? null,
     LL: LL?.v ?? null,
+    DEPREC: g('DEPRECIACAO_AMORT'),
+    DESPFIN: g('DESP_FINANCEIRA'),
+    DEDUC,
+    REC_BRUTA: REC == null ? null : REC.v - (DEDUC ?? 0),
     COMPRAS,
     REC_ANT: ant('RECEITA_LIQ'),
     LL_ANT: ant(null),

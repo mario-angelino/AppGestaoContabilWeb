@@ -173,6 +173,8 @@ export type Database = {
           created_at: string
           desc_bp_dre: string
           id: number
+          id_class_dfc: number | null
+          id_class_dmpl: number | null
           id_class_indicador: number | null
         }
         ComputedFields: never
@@ -180,15 +182,33 @@ export type Database = {
           created_at?: string
           desc_bp_dre: string
           id?: number
+          id_class_dfc?: number | null
+          id_class_dmpl?: number | null
           id_class_indicador?: number | null
         }
         Update: {
           created_at?: string
           desc_bp_dre?: string
           id?: number
+          id_class_dfc?: number | null
+          id_class_dmpl?: number | null
           id_class_indicador?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "class_bp_dre_id_class_dfc_fkey"
+            columns: ["id_class_dfc"]
+            isOneToOne: false
+            referencedRelation: "class_dfc"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "class_bp_dre_id_class_dmpl_fkey"
+            columns: ["id_class_dmpl"]
+            isOneToOne: false
+            referencedRelation: "class_dmpl"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "class_bp_dre_id_class_indicador_fkey"
             columns: ["id_class_indicador"]
@@ -249,6 +269,59 @@ export type Database = {
           },
         ]
       }
+      class_dfc: {
+        Row: {
+          atividade: string
+          created_at: string | null
+          desc_dfc: string
+          id: number
+          sigla_dfc: string
+          uso: string
+        }
+        ComputedFields: never
+        Insert: {
+          atividade: string
+          created_at?: string | null
+          desc_dfc: string
+          id?: number
+          sigla_dfc: string
+          uso: string
+        }
+        Update: {
+          atividade?: string
+          created_at?: string | null
+          desc_dfc?: string
+          id?: number
+          sigla_dfc?: string
+          uso?: string
+        }
+        Relationships: []
+      }
+      class_dmpl: {
+        Row: {
+          created_at: string | null
+          desc_dmpl: string
+          fl_resultado: boolean
+          id: number
+          indice: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          desc_dmpl: string
+          fl_resultado?: boolean
+          id?: number
+          indice?: number
+        }
+        Update: {
+          created_at?: string | null
+          desc_dmpl?: string
+          fl_resultado?: boolean
+          id?: number
+          indice?: number
+        }
+        Relationships: []
+      }
       class_grupo: {
         Row: {
           created_at: string | null
@@ -268,11 +341,37 @@ export type Database = {
         }
         Relationships: []
       }
+      class_imobilizado: {
+        Row: {
+          created_at: string | null
+          desc_imobilizado: string
+          id: number
+          indice: number
+          taxa_depreciacao: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          desc_imobilizado: string
+          id?: number
+          indice?: number
+          taxa_depreciacao?: number | null
+        }
+        Update: {
+          created_at?: string | null
+          desc_imobilizado?: string
+          id?: number
+          indice?: number
+          taxa_depreciacao?: number | null
+        }
+        Relationships: []
+      }
       class_indicador: {
         Row: {
           created_at: string | null
           desc_indicador: string
           id: number
+          nivel: number
           sigla_indicador: string
         }
         ComputedFields: never
@@ -280,12 +379,14 @@ export type Database = {
           created_at?: string | null
           desc_indicador: string
           id?: number
+          nivel?: number
           sigla_indicador: string
         }
         Update: {
           created_at?: string | null
           desc_indicador?: string
           id?: number
+          nivel?: number
           sigla_indicador?: string
         }
         Relationships: []
@@ -387,7 +488,6 @@ export type Database = {
           created_at: string | null
           fl_indentado: boolean
           id: number
-          id_grupo_empresarial: number
           nome: string
           tipo_df: string
         }
@@ -396,7 +496,6 @@ export type Database = {
           created_at?: string | null
           fl_indentado?: boolean
           id?: number
-          id_grupo_empresarial: number
           nome: string
           tipo_df: string
         }
@@ -404,19 +503,10 @@ export type Database = {
           created_at?: string | null
           fl_indentado?: boolean
           id?: number
-          id_grupo_empresarial?: number
           nome?: string
           tipo_df?: string
         }
-        Relationships: [
-          {
-            foreignKeyName: "df_campo_calculado_id_grupo_empresarial_fkey"
-            columns: ["id_grupo_empresarial"]
-            isOneToOne: false
-            referencedRelation: "grupo_empresarial"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       df_campo_calculado_operando: {
         Row: {
@@ -469,6 +559,190 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "vw_planocontas_vigencia"
             referencedColumns: ["bp_dre_id"]
+          },
+        ]
+      }
+      dfc_ajuste: {
+        Row: {
+          ano_fim: number
+          ano_inicio: number
+          created_at: string | null
+          descricao: string
+          empresa_id: number
+          id: number
+          mes_fim: number
+          mes_inicio: number
+          ordem: number
+          valor_financiamento: number
+          valor_investimento: number
+          valor_operacional: number
+        }
+        ComputedFields: never
+        Insert: {
+          ano_fim: number
+          ano_inicio: number
+          created_at?: string | null
+          descricao: string
+          empresa_id: number
+          id?: number
+          mes_fim: number
+          mes_inicio: number
+          ordem?: number
+          valor_financiamento?: number
+          valor_investimento?: number
+          valor_operacional?: number
+        }
+        Update: {
+          ano_fim?: number
+          ano_inicio?: number
+          created_at?: string | null
+          descricao?: string
+          empresa_id?: number
+          id?: number
+          mes_fim?: number
+          mes_inicio?: number
+          ordem?: number
+          valor_financiamento?: number
+          valor_investimento?: number
+          valor_operacional?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dfc_ajuste_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dfc_ajuste_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_balancetes_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "dfc_ajuste_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "dfc_ajuste_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+        ]
+      }
+      dmpl_movimentacao: {
+        Row: {
+          ano_fim: number
+          ano_inicio: number
+          atividade_dfc: string | null
+          created_at: string | null
+          descricao: string
+          empresa_id: number
+          id: number
+          mes_fim: number
+          mes_inicio: number
+          ordem: number
+        }
+        ComputedFields: never
+        Insert: {
+          ano_fim: number
+          ano_inicio: number
+          atividade_dfc?: string | null
+          created_at?: string | null
+          descricao: string
+          empresa_id: number
+          id?: number
+          mes_fim: number
+          mes_inicio: number
+          ordem?: number
+        }
+        Update: {
+          ano_fim?: number
+          ano_inicio?: number
+          atividade_dfc?: string | null
+          created_at?: string | null
+          descricao?: string
+          empresa_id?: number
+          id?: number
+          mes_fim?: number
+          mes_inicio?: number
+          ordem?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dmpl_movimentacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dmpl_movimentacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_balancetes_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "dmpl_movimentacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "dmpl_movimentacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+        ]
+      }
+      dmpl_movimentacao_valor: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_class_dmpl: number
+          id_dmpl_movimentacao: number
+          valor: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_class_dmpl: number
+          id_dmpl_movimentacao: number
+          valor: number
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_class_dmpl?: number
+          id_dmpl_movimentacao?: number
+          valor?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dmpl_movimentacao_valor_id_class_dmpl_fkey"
+            columns: ["id_class_dmpl"]
+            isOneToOne: false
+            referencedRelation: "class_dmpl"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "dmpl_movimentacao_valor_id_dmpl_movimentacao_fkey"
+            columns: ["id_dmpl_movimentacao"]
+            isOneToOne: false
+            referencedRelation: "dmpl_movimentacao"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -713,6 +987,164 @@ export type Database = {
             columns: ["id_nota_campo_ref"]
             isOneToOne: false
             referencedRelation: "nota_campo"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_detalhe: {
+        Row: {
+          created_at: string | null
+          id: number
+          id_class_bp_dre: number | null
+          id_class_nota_explicativa: number | null
+          id_class_subgrupo: number
+          id_nota_explicativa_bp_dre: number
+          id_nota_wrapper: number | null
+          titulo: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string | null
+          id?: number
+          id_class_bp_dre?: number | null
+          id_class_nota_explicativa?: number | null
+          id_class_subgrupo: number
+          id_nota_explicativa_bp_dre: number
+          id_nota_wrapper?: number | null
+          titulo: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: number
+          id_class_bp_dre?: number | null
+          id_class_nota_explicativa?: number | null
+          id_class_subgrupo?: number
+          id_nota_explicativa_bp_dre?: number
+          id_nota_wrapper?: number | null
+          titulo?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_detalhe_id_class_bp_dre_fkey"
+            columns: ["id_class_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "class_bp_dre"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_class_bp_dre_fkey"
+            columns: ["id_class_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["bp_dre_id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_class_nota_explicativa_fkey"
+            columns: ["id_class_nota_explicativa"]
+            isOneToOne: false
+            referencedRelation: "class_nota_explicativa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_class_nota_explicativa_fkey"
+            columns: ["id_class_nota_explicativa"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["nota_explicativa_id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_class_subgrupo_fkey"
+            columns: ["id_class_subgrupo"]
+            isOneToOne: false
+            referencedRelation: "class_subgrupo"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_class_subgrupo_fkey"
+            columns: ["id_class_subgrupo"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["subgrupo_id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_nota_explicativa_bp_dre_fkey"
+            columns: ["id_nota_explicativa_bp_dre"]
+            isOneToOne: false
+            referencedRelation: "nota_explicativa_bp_dre"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_id_nota_wrapper_fkey"
+            columns: ["id_nota_wrapper"]
+            isOneToOne: false
+            referencedRelation: "nota_wrapper"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nota_detalhe_conta: {
+        Row: {
+          conta: string
+          id: number
+          id_nota_detalhe: number
+          id_nota_detalhe_item: number
+        }
+        ComputedFields: never
+        Insert: {
+          conta: string
+          id?: number
+          id_nota_detalhe: number
+          id_nota_detalhe_item: number
+        }
+        Update: {
+          conta?: string
+          id?: number
+          id_nota_detalhe?: number
+          id_nota_detalhe_item?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_detalhe_conta_id_nota_detalhe_fkey"
+            columns: ["id_nota_detalhe"]
+            isOneToOne: false
+            referencedRelation: "nota_detalhe"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "nota_detalhe_conta_item_fkey"
+            columns: ["id_nota_detalhe_item", "id_nota_detalhe"]
+            isOneToOne: false
+            referencedRelation: "nota_detalhe_item"
+            referencedColumns: ["id", "id_nota_detalhe"]
+          },
+        ]
+      }
+      nota_detalhe_item: {
+        Row: {
+          descricao: string
+          id: number
+          id_nota_detalhe: number
+          ordem: number
+        }
+        ComputedFields: never
+        Insert: {
+          descricao: string
+          id?: number
+          id_nota_detalhe: number
+          ordem?: number
+        }
+        Update: {
+          descricao?: string
+          id?: number
+          id_nota_detalhe?: number
+          ordem?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nota_detalhe_item_id_nota_detalhe_fkey"
+            columns: ["id_nota_detalhe"]
+            isOneToOne: false
+            referencedRelation: "nota_detalhe"
             referencedColumns: ["id"]
           },
         ]
@@ -1454,10 +1886,14 @@ export type Database = {
           fl_ativa: boolean
           id: number
           id_class_bp_dre: number | null
+          id_class_dfc: number | null
+          id_class_imobilizado: number | null
+          id_class_indicador: number | null
           id_class_nota_explicativa: number | null
           id_class_papel_trabalho: number | null
           id_class_subgrupo: number | null
           id_plano_contas: number
+          natureza_imob: string | null
           reduzido: number
         }
         ComputedFields: never
@@ -1467,10 +1903,14 @@ export type Database = {
           fl_ativa?: boolean
           id?: number
           id_class_bp_dre?: number | null
+          id_class_dfc?: number | null
+          id_class_imobilizado?: number | null
+          id_class_indicador?: number | null
           id_class_nota_explicativa?: number | null
           id_class_papel_trabalho?: number | null
           id_class_subgrupo?: number | null
           id_plano_contas: number
+          natureza_imob?: string | null
           reduzido: number
         }
         Update: {
@@ -1479,10 +1919,14 @@ export type Database = {
           fl_ativa?: boolean
           id?: number
           id_class_bp_dre?: number | null
+          id_class_dfc?: number | null
+          id_class_imobilizado?: number | null
+          id_class_indicador?: number | null
           id_class_nota_explicativa?: number | null
           id_class_papel_trabalho?: number | null
           id_class_subgrupo?: number | null
           id_plano_contas?: number
+          natureza_imob?: string | null
           reduzido?: number
         }
         Relationships: [
@@ -1499,6 +1943,27 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "vw_planocontas_vigencia"
             referencedColumns: ["bp_dre_id"]
+          },
+          {
+            foreignKeyName: "plano_contas_itens_id_class_dfc_fkey"
+            columns: ["id_class_dfc"]
+            isOneToOne: false
+            referencedRelation: "class_dfc"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "plano_contas_itens_id_class_imobilizado_fkey"
+            columns: ["id_class_imobilizado"]
+            isOneToOne: false
+            referencedRelation: "class_imobilizado"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "plano_contas_itens_id_class_indicador_fkey"
+            columns: ["id_class_indicador"]
+            isOneToOne: false
+            referencedRelation: "class_indicador"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "plano_contas_itens_id_class_ne_fkey"
@@ -1623,6 +2088,172 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "vw_planocontas_vigencia"
             referencedColumns: ["plano_contas_id"]
+          },
+        ]
+      }
+      razao_importacao: {
+        Row: {
+          ano: number
+          dt_importacao: string
+          empresa_id: number
+          fonte: string
+          id: number
+          mes: number
+          nome_arquivo: string
+          qtd_lancamentos: number
+          total_credito: number
+          total_debito: number
+          user_importacao: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ano: number
+          dt_importacao?: string
+          empresa_id: number
+          fonte: string
+          id?: number
+          mes: number
+          nome_arquivo: string
+          qtd_lancamentos?: number
+          total_credito?: number
+          total_debito?: number
+          user_importacao?: string | null
+        }
+        Update: {
+          ano?: number
+          dt_importacao?: string
+          empresa_id?: number
+          fonte?: string
+          id?: number
+          mes?: number
+          nome_arquivo?: string
+          qtd_lancamentos?: number
+          total_credito?: number
+          total_debito?: number
+          user_importacao?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "razao_importacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "razao_importacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_balancetes_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "razao_importacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "razao_importacao_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+        ]
+      }
+      razao_lancamento: {
+        Row: {
+          ano: number
+          conta: string
+          contrapartida: string | null
+          created_at: string | null
+          credito: number
+          data: string
+          debito: number
+          empresa_id: number
+          fl_sem_caixa: boolean
+          fl_tipo_manual: boolean
+          historico: string
+          id: number
+          id_razao_importacao: number
+          lote_origem: string | null
+          mes: number
+          tipo_imob: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          ano: number
+          conta: string
+          contrapartida?: string | null
+          created_at?: string | null
+          credito?: number
+          data: string
+          debito?: number
+          empresa_id: number
+          fl_sem_caixa?: boolean
+          fl_tipo_manual?: boolean
+          historico?: string
+          id?: number
+          id_razao_importacao: number
+          lote_origem?: string | null
+          mes: number
+          tipo_imob?: string | null
+        }
+        Update: {
+          ano?: number
+          conta?: string
+          contrapartida?: string | null
+          created_at?: string | null
+          credito?: number
+          data?: string
+          debito?: number
+          empresa_id?: number
+          fl_sem_caixa?: boolean
+          fl_tipo_manual?: boolean
+          historico?: string
+          id?: number
+          id_razao_importacao?: number
+          lote_origem?: string | null
+          mes?: number
+          tipo_imob?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "razao_lancamento_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "empresa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "razao_lancamento_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_balancetes_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "razao_lancamento_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_empresas_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "razao_lancamento_empresa_id_fkey"
+            columns: ["empresa_id"]
+            isOneToOne: false
+            referencedRelation: "vw_planocontas_vigencia"
+            referencedColumns: ["empresa_id"]
+          },
+          {
+            foreignKeyName: "razao_lancamento_id_razao_importacao_fkey"
+            columns: ["id_razao_importacao"]
+            isOneToOne: false
+            referencedRelation: "razao_importacao"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1925,14 +2556,45 @@ export type Database = {
         Args: { p_formatos?: string[]; p_nome: string; p_nome_logo?: string }
         Returns: number
       }
-      fn_grupo_df_campo: { Args: { p_id: number }; Returns: number }
       fn_grupo_empresa: { Args: { p_id: number }; Returns: number }
       fn_grupo_nota: { Args: { p_id: number }; Returns: number }
       fn_grupo_nota_wrapper: { Args: { p_id: number }; Returns: number }
       fn_grupo_plano: { Args: { p_id: number }; Returns: number }
       fn_grupos_usuario: { Args: Record<PropertyKey, never>; Returns: number[] }
+      fn_indicadores_conta: {
+        Args: { p_ano: number; p_empresas: number[] }
+        Returns: {
+          mes: number
+          saldo: number
+          sigla_indicador: string
+        }[]
+      }
       fn_is_interno: { Args: Record<PropertyKey, never>; Returns: boolean }
       fn_is_super: { Args: Record<PropertyKey, never>; Returns: boolean }
+      fn_nota_detalhe_salvar: {
+        Args: {
+          p_id_bp_dre: number
+          p_id_class_ne: number
+          p_id_nota: number
+          p_id_subgrupo: number
+          p_id_wrapper: number
+          p_itens: Json
+          p_titulo: string
+        }
+        Returns: number
+      }
+      fn_razao_importar: {
+        Args: {
+          p_ano: number
+          p_arquivo: string
+          p_empresa_id: number
+          p_fonte: string
+          p_itens: Json
+          p_mes: number
+          p_usuario: string
+        }
+        Returns: number
+      }
     }
     Enums: {
       [_ in never]: never

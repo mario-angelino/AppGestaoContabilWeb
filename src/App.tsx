@@ -22,6 +22,12 @@ const ClassSubgrupo = lazy(() => import('./pages/crud/ClassSubgrupo'))
 const ClassBpDre = lazy(() => import('./pages/crud/ClassBpDre'))
 const ClassNotaExplicativa = lazy(() => import('./pages/crud/ClassNotaExplicativa'))
 const ClassPapelTrabalho = lazy(() => import('./pages/crud/ClassPapelTrabalho'))
+const ClassDmpl = lazy(() => import('./pages/crud/ClassDmpl'))
+const ContasIndicadores = lazy(() => import('./pages/ContasIndicadores'))
+const ContasDFC = lazy(() => import('./pages/ContasDFC'))
+const ClassImobilizado = lazy(() => import('./pages/crud/ClassImobilizado'))
+const ContasImobilizado = lazy(() => import('./pages/ContasImobilizado'))
+const RazaoImobilizado = lazy(() => import('./pages/RazaoImobilizado'))
 const Balancetes = lazy(() => import('./pages/Balancetes'))
 const Dashboard = lazy(() => import('./pages/Dashboard'))
 const Indicadores = lazy(() => import('./pages/Indicadores'))
@@ -55,6 +61,7 @@ function App(): JSX.Element {
                     <Route path="/planos" element={<PlanoContas />} />
                     <Route path="/planos/:id/itens" element={<ItensPlano />} />
                     <Route path="/balancetes" element={<Balancetes />} />
+                    <Route path="/razao-imobilizado" element={<RazaoImobilizado />} />
                     <Route path="/vigencias" element={<Vigencias />} />
                     <Route path="/empresas" element={<Empresas />} />
                     <Route path="/crud/grupo" element={<ClassGrupo />} />
@@ -62,6 +69,11 @@ function App(): JSX.Element {
                     <Route path="/crud/bpdre" element={<ClassBpDre />} />
                     <Route path="/crud/nota-explicativa" element={<ClassNotaExplicativa />} />
                     <Route path="/crud/papel-trabalho" element={<ClassPapelTrabalho />} />
+                    <Route path="/crud/dmpl" element={<ClassDmpl />} />
+                    <Route path="/crud/contas-indicadores" element={<ContasIndicadores />} />
+                    <Route path="/crud/contas-dfc" element={<ContasDFC />} />
+                    <Route path="/crud/imobilizado" element={<ClassImobilizado />} />
+                    <Route path="/crud/contas-imobilizado" element={<ContasImobilizado />} />
                     <Route path="/admin/grupos" element={<Grupos />} />
                     <Route path="/admin/usuarios" element={<Usuarios />} />
                   </Route>

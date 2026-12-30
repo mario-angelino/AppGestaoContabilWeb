@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { fmtMoeda, isAtivoSg, periodoLabel, descComSinal, type NotaQuadro, type NotaWrapper } from '../../lib/dfUtils'
+import { ListTree } from 'lucide-react'
+import { fmtMoeda, isAtivoSg, periodoLabel, descComSinal, type NotaQuadro, type NotaQuadroLinha, type NotaWrapper } from '../../lib/dfUtils'
 import { type DFParams } from '../../lib/dfData'
 import NotaItemDetalheModal from './NotaItemDetalheModal'
 import NotaWrapperDetalheModal from './NotaWrapperDetalheModal'
@@ -8,6 +9,9 @@ interface NotaQuadroViewProps {
   quadro: NotaQuadro
   params: DFParams
   wrappers?: NotaWrapper[]
+  /** botão "detalhar" nas linhas que podem ser abertas em sub-linhas (Fase 25) */
+  onDetalhar?: (linha: NotaQuadroLinha) => void
+  podeDetalhar?: (linha: NotaQuadroLinha) => boolean
 }
 
 interface Detalhe {
@@ -29,7 +33,7 @@ interface WrapperDetalhe {
 const CELL_H = 'h-[0.6cm]'
 const SPACER_W = 'w-4'
 
-export default function NotaQuadroView({ quadro, params, wrappers = [] }: NotaQuadroViewProps) {
+export default function NotaQuadroView({ quadro, params, wrappers = [], onDetalhar, podeDetalhar }: NotaQuadroViewProps) {
   const [detalhe, setDetalhe] = useState<Detalhe | null>(null)
   const [wrapperDetalhe, setWrapperDetalhe] = useState<WrapperDetalhe | null>(null)
   const hasDual = !!params.periodo1
@@ -83,7 +87,18 @@ export default function NotaQuadroView({ quadro, params, wrappers = [] }: NotaQu
               : `i${linha.idClassNotaExplicativa}`
             return (
               <tr key={`${rowKey}-${idx}`} className="border-b border-gray-50">
-                <td className={`py-1.5 text-gray-700 pl-3 ${CELL_H}`}>{descComSinal(linha)}</td>
+                <td className={`py-1.5 text-gray-700 pl-3 ${CELL_H}`}>
+                  {descComSinal(linha)}
+                  {onDetalhar && podeDetalhar?.(linha) && (
+                    <button
+                      onClick={() => onDetalhar(linha)}
+                      className="ml-2 align-middle text-gray-300 hover:text-blue-600"
+                      title="Incluir ou editar o detalhe desta linha"
+                    >
+                      <ListTree size={14} />
+                    </button>
+                  )}
+                </td>
                 {hasDual && (
                   <>
                     <td className={`py-1.5 text-right font-mono ${CELL_H}`}>
@@ -143,7 +158,7 @@ export default function NotaQuadroView({ quadro, params, wrappers = [] }: NotaQu
           <tfoot>
             <tr className="border-t border-gray-200 bg-gray-50">
               <td className={`py-1.5 pl-3 text-xs font-semibold text-gray-500 ${CELL_H}`}>
-                Subtotal {quadro.subgrupo.sigla_subgrupo}
+                {quadro.rotuloSubtotal ?? `Subtotal ${quadro.subgrupo.sigla_subgrupo}`}
               </td>
               {hasDual && (
                 <>

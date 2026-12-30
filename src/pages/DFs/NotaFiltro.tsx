@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { supabase } from '../../lib/supabase'
 import { MESES } from '../../lib/dfUtils'
-import { type DFParams, type PeriodoDF } from '../../lib/dfData'
+import { type DFParams, fetchBalancetesEmpresa, balanceteParaPeriodo } from '../../lib/dfData'
 import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Empresa {
@@ -10,14 +10,6 @@ interface Empresa {
   abreviacao: string
   razao_social: string
   nome_logo: string | null
-}
-
-interface BalanceteRow {
-  id: number
-  mes: number
-  ano: number
-  vigencia_id: number
-  plano_contas_vigencia: { id: number; ano_vigencia: number; plano_contas_id: number; empresa_id: number }
 }
 
 interface NotaFiltroProps {
@@ -45,19 +37,10 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
     },
   })
 
-  const { data: balancetes = [] } = useQuery<BalanceteRow[]>({
+  const { data: balancetes = [] } = useQuery({
     queryKey: ['df_balancetes', empresaId],
     enabled: empresaId != null,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('balancete')
-        .select('id, mes, ano, vigencia_id, plano_contas_vigencia!inner(id, ano_vigencia, plano_contas_id, empresa_id)')
-        .eq('plano_contas_vigencia.empresa_id', empresaId!)
-        .order('ano')
-        .order('mes')
-      if (error) throw error
-      return data as unknown as BalanceteRow[]
-    },
+    queryFn: () => fetchBalancetesEmpresa(empresaId!),
   })
 
   const empresa = empresas.find(e => e.id === empresaId)
@@ -69,17 +52,6 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
     ? balancetes.filter(b => b.ano < bal2.ano || (b.ano === bal2.ano && b.mes <= bal2.mes))
     : balancetes
 
-  function toPeriodo(b: BalanceteRow): PeriodoDF {
-    return {
-      balanceteId: b.id,
-      mes: b.mes,
-      ano: b.ano,
-      vigenciaId: b.plano_contas_vigencia.id,
-      planoContasId: b.plano_contas_vigencia.plano_contas_id,
-      anoVigencia: b.plano_contas_vigencia.ano_vigencia,
-    }
-  }
-
   useEffect(() => {
     if (!empresa || !bal2 || !bal1) {
       onChange(null)
@@ -88,8 +60,8 @@ export default function NotaFiltro({ onChange }: NotaFiltroProps) {
     const params: DFParams = {
       empresa: { id: empresa.id, abreviacao: empresa.abreviacao, razao_social: empresa.razao_social, nome_logo: empresa.nome_logo },
       tipo: 'BP',
-      periodo2: toPeriodo(bal2),
-      periodo1: toPeriodo(bal1),
+      periodo2: balanceteParaPeriodo(bal2),
+      periodo1: balanceteParaPeriodo(bal1),
     }
     onChange(params)
     // eslint-disable-next-line react-hooks/exhaustive-deps

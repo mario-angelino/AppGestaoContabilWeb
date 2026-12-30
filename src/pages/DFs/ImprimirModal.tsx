@@ -2,30 +2,42 @@ import { useState } from 'react'
 import { X, Printer } from 'lucide-react'
 import { type CalcDFResult } from '../../lib/dfUtils'
 import { type DFParams, type TipoDF } from '../../lib/dfData'
-import { gerarDRE, gerarBP } from '../../lib/gerarDFpdf'
-import { gerarDREdocx, gerarBPdocx } from '../../lib/gerarDFdocx'
+import { gerarDFsPdf } from '../../lib/gerarDFpdf'
+import { gerarDFsDocx } from '../../lib/gerarDFdocx'
+import type { DMPLResult } from '../../lib/dmpl'
+import type { DFCResult } from '../../lib/dfc'
 
 interface ImprimirModalProps {
   params: DFParams
   dfFinal: CalcDFResult
   dfInicial?: CalcDFResult
   tipoAtual: TipoDF
+  /** DMPL já montada na tela (com o período de partida escolhido) */
+  dmpl: DMPLResult | null
+  dmplCarregando: boolean
+  /** DFC já montada na tela (mesmos trechos da DMPL) */
+  dfc: DFCResult | null
+  dfcCarregando: boolean
   onClose: () => void
 }
 
+// na ordem do índice do modelo
 const TIPOS_DISPONIVEIS: { value: TipoDF; label: string; disabled?: boolean }[] = [
-  { value: 'DRE', label: 'DRE — Demonstração do Resultado do Exercício' },
   { value: 'BP', label: 'Balanço Patrimonial' },
-  { value: 'DMPL', label: 'DMPL (em breve)', disabled: true },
-  { value: 'DFC', label: 'DFC (em breve)', disabled: true },
+  { value: 'DRE', label: 'DRE — Demonstração do Resultado do Exercício' },
+  { value: 'DRA', label: 'DRA — Demonstração do Resultado Abrangente' },
+  { value: 'DMPL', label: 'DMPL — Demonstração da Mutação do Patrimônio Líquido' },
+  { value: 'DFC', label: 'DFC — Demonstração do Fluxo de Caixa' },
 ]
 
-export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, onClose }: ImprimirModalProps) {
+export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, dmpl, dmplCarregando, dfc, dfcCarregando, onClose }: ImprimirModalProps) {
   const [selecionados, setSelecionados] = useState<Set<TipoDF>>(
-    new Set(tipoAtual === 'DRE' || tipoAtual === 'BP' ? [tipoAtual] : [])
+    new Set([tipoAtual])
   )
+  const esperandoDmpl = selecionados.has('DMPL') && !dmpl
+  const esperandoDfc = selecionados.has('DFC') && !dfc
   const [formato, setFormato] = useState<'pdf' | 'docx'>('pdf')
-  const [emMilhares, setEmMilhares] = useState(false)
+  const [emMilhares, setEmMilhares] = useState(true)  // o modelo usa milhares de reais
   const [gerando, setGerando] = useState(false)
 
   function toggle(tipo: TipoDF) {
@@ -40,17 +52,12 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, o
   async function handleImprimir() {
     setGerando(true)
     try {
-      const df1 = dfInicial ?? dfFinal
-      const df2 = dfInicial ? dfFinal : undefined
-
-      if (selecionados.has('DRE')) {
-        if (formato === 'pdf') await gerarDRE(params, df1, df2, emMilhares)
-        else await gerarDREdocx(params, df1, df2, emMilhares)
-      }
-      if (selecionados.has('BP')) {
-        if (formato === 'pdf') await gerarBP(params, df1, df2, emMilhares)
-        else await gerarBPdocx(params, df1, df2, emMilhares)
-      }
+      // colunas: período mais antigo primeiro
+      const dfs = params.periodo1 && dfInicial ? [dfInicial, dfFinal] : [dfFinal]
+      // mais de uma DF: um arquivo só, com capa e índice
+      const extras = { dmpl, dfc }
+      if (formato === 'pdf') await gerarDFsPdf(params, dfs, selecionados, emMilhares, extras)
+      else await gerarDFsDocx(params, dfs, selecionados, emMilhares, extras)
       onClose()
     } finally {
       setGerando(false)
@@ -84,6 +91,25 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, o
                 </label>
               ))}
             </div>
+            {selecionados.size > 1 && (
+              <p className="text-xs text-gray-500 mt-2">Sai um arquivo só, com capa e índice.</p>
+            )}
+            {esperandoDmpl && (
+              <p className="text-xs text-amber-700 mt-2">
+                {dmplCarregando ? 'Montando a DMPL…' : 'A DMPL não pôde ser montada: abra-a na tela para ver o motivo.'}
+              </p>
+            )}
+            {esperandoDfc && (
+              <p className="text-xs text-amber-700 mt-2">
+                {dfcCarregando ? 'Montando a DFC…' : 'A DFC não pôde ser montada: abra-a na tela para ver o motivo.'}
+              </p>
+            )}
+            {selecionados.has('DFC') && dfc && dfc.diferenca.some(v => Math.abs(v) >= 0.005) && (
+              <p className="text-xs text-amber-700 mt-2">A DFC não fecha com a variação do caixa em algum trecho: confira na tela antes de imprimir.</p>
+            )}
+            {selecionados.has('DMPL') && dmpl && dmpl.trechos.some(t => t.temOutras) && (
+              <p className="text-xs text-amber-700 mt-2">A DMPL tem variação não explicada: sai como "Outras movimentações".</p>
+            )}
           </div>
 
           <div>
@@ -116,7 +142,7 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, o
           </button>
           <button
             onClick={handleImprimir}
-            disabled={selecionados.size === 0 || gerando}
+            disabled={selecionados.size === 0 || gerando || esperandoDmpl || esperandoDfc}
             className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {gerando ? (

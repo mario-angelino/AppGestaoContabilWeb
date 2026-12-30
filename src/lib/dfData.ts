@@ -1,7 +1,7 @@
 import { supabase } from './supabase'
 import { type PlanoItem, type BpDreSubgrupoLink, type CampoCalculado } from './dfUtils'
 
-export type TipoDF = 'DRE' | 'BP' | 'DMPL' | 'DFC'
+export type TipoDF = 'DRE' | 'BP' | 'DRA' | 'DMPL' | 'DFC'
 
 export interface PeriodoDF {
   balanceteId: number
@@ -17,6 +17,37 @@ export interface DFParams {
   tipo: TipoDF
   periodo2: PeriodoDF
   periodo1: PeriodoDF | null
+}
+
+/** Balancete de uma empresa (para os seletores de período das DFs). */
+export interface BalanceteEmpresa {
+  id: number
+  mes: number
+  ano: number
+  vigencia_id: number
+  plano_contas_vigencia: { id: number; ano_vigencia: number; plano_contas_id: number; empresa_id: number }
+}
+
+export async function fetchBalancetesEmpresa(empresaId: number): Promise<BalanceteEmpresa[]> {
+  const { data, error } = await supabase
+    .from('balancete')
+    .select('id, mes, ano, vigencia_id, plano_contas_vigencia!inner(id, ano_vigencia, plano_contas_id, empresa_id)')
+    .eq('plano_contas_vigencia.empresa_id', empresaId)
+    .order('ano')
+    .order('mes')
+  if (error) throw error
+  return data as unknown as BalanceteEmpresa[]
+}
+
+export function balanceteParaPeriodo(b: BalanceteEmpresa): PeriodoDF {
+  return {
+    balanceteId: b.id,
+    mes: b.mes,
+    ano: b.ano,
+    vigenciaId: b.plano_contas_vigencia.id,
+    planoContasId: b.plano_contas_vigencia.plano_contas_id,
+    anoVigencia: b.plano_contas_vigencia.ano_vigencia,
+  }
 }
 
 export interface BalanceteItem {
@@ -74,11 +105,11 @@ interface CampoCalculadoRaw {
   df_campo_calculado_operando: { id_class_bp_dre: number | null; id_campo_calculado_ref: number | null; sinal: number }[]
 }
 
-export async function fetchCamposCalculados(idGrupo: number): Promise<CampoCalculado[]> {
+/** Campos calculados das DFs: globais, como o class_bp_dre (§1-L). */
+export async function fetchCamposCalculados(): Promise<CampoCalculado[]> {
   const { data, error } = await supabase
     .from('df_campo_calculado')
     .select('id, nome, tipo_df, fl_indentado, df_campo_calculado_operando!id_campo_calculado(id_class_bp_dre, id_campo_calculado_ref, sinal)')
-    .eq('id_grupo_empresarial', idGrupo)
     .order('id')
   if (error) throw error
   const raw = data as unknown as CampoCalculadoRaw[]

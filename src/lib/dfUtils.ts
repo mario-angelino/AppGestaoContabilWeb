@@ -317,6 +317,7 @@ export interface NotaQuadro {
   subtotalFinal: number
   subtotalInicial?: number
   ocultarSubtotal?: boolean // true quando há campo calculado (o fechamento fica no campo)
+  rotuloSubtotal?: string   // texto do rodapé (bloco de detalhe: "Total de …"); padrão vazio/"Subtotal {sigla}"
 }
 
 /** Descrição da linha com o prefixo de sinal "(+) "/"(−) " quando aplicável. */

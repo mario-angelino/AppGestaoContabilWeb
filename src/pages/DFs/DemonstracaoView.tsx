@@ -3,7 +3,7 @@ import { fmtMoeda, isPLSg, periodoLabel, type CalcDFResult } from '../../lib/dfU
 import { type DFParams } from '../../lib/dfData'
 
 interface DemonstracaoViewProps {
-  tipo: 'DRE' | 'BP' | 'DMPL' | 'DFC'
+  tipo: 'DRE' | 'BP' | 'DRA' | 'DMPL' | 'DFC'
   params: DFParams
   dfFinal: CalcDFResult
   dfInicial?: CalcDFResult
@@ -23,6 +23,40 @@ export default function DemonstracaoView({ tipo, params, dfFinal, dfInicial }: D
   const hasDual = !!dfInicial
   const labelFinal = periodoLabel(params.periodo2)
   const labelInicial = params.periodo1 ? periodoLabel(params.periodo1) : ''
+
+  if (tipo === 'DRA') {
+    const linhas = [
+      { desc: 'Resultado do exercício', ini: dfInicial?.totalResultado ?? 0, fim: dfFinal.totalResultado, total: false },
+      { desc: 'Outros resultados abrangentes', ini: 0, fim: 0, total: false },
+      { desc: 'Resultado abrangente total', ini: dfInicial?.totalResultado ?? 0, fim: dfFinal.totalResultado, total: true },
+    ]
+    return (
+      <div className="space-y-2">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-blue-700 mb-2">
+          DRA — Demonstração do Resultado Abrangente
+        </h4>
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-gray-100">
+              <th className="text-left py-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wide">Descrição</th>
+              {hasDual && <th className="text-right py-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wide">{labelInicial}</th>}
+              <th className="text-right py-1.5 text-xs font-semibold text-gray-400 uppercase tracking-wide">{labelFinal}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map(l => (
+              <tr key={l.desc} className={l.total ? 'border-t-2 border-blue-200 bg-blue-50' : 'border-b border-gray-50'}>
+                <td className={`py-1.5 ${l.total ? 'font-bold text-blue-800' : 'text-gray-700'}`}>{l.desc}</td>
+                {hasDual && <td className={`py-1.5 text-right font-mono ${l.total ? 'font-bold text-blue-800' : 'text-gray-700'}`}>{fmtMoeda(l.ini)}</td>}
+                <td className={`py-1.5 text-right font-mono ${l.total ? 'font-bold text-blue-800' : 'text-gray-700'}`}>{fmtMoeda(l.fim)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="text-xs text-gray-400">Outros resultados abrangentes ainda não têm origem no app e saem zerados.</p>
+      </div>
+    )
+  }
 
   if (tipo === 'DRE') {
     return (

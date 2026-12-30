@@ -301,17 +301,6 @@ function nomeInvestida(inv: NotaInvestInvestida): string {
   return inv.empresa?.abreviacao || inv.empresa?.razao_social || `Empresa ${inv.id_empresa_investida}`
 }
 
-/** Grupo empresarial da nota = grupo da empresa investidora (investidas são do mesmo grupo). */
-async function fetchGrupoDaNota(idNota: number): Promise<number> {
-  const { data, error } = await supabase
-    .from('nota_explicativa_bp_dre')
-    .select('empresa!inner(id_grupo_empresarial)')
-    .eq('id', idNota)
-    .single()
-  if (error) throw error
-  return (data as unknown as { empresa: { id_grupo_empresarial: number } }).empresa.id_grupo_empresarial
-}
-
 /**
  * Calcula os dados das duas sub-notas calculadas.
  * - Sub-nota 1 (Informação): lê o balancete da **própria investida** no período final.
@@ -328,7 +317,7 @@ export async function computeDadosNotaInvest(
   const [investidas, links, campos] = await Promise.all([
     fetchInvestidas(idNota),
     fetchLinks(),
-    fetchGrupoDaNota(idNota).then(fetchCamposCalculados),
+    fetchCamposCalculados(),
   ])
   const idReceitaLiquida = findClassBpDreReceitaLiquida(links)
 

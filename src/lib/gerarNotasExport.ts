@@ -6,6 +6,8 @@ import type { DFParams } from './dfData'
 import type { TipoNota } from './notasExplicativasData'
 import type { NotaInvestExport, InfoDisplayRow, MovDisplayRow, SubnotaExport } from './notasInvestData'
 import type { NotaPlExport, SubnotaPlExport } from './notasPlData'
+import type { TabelaExport } from './mapaImobNota'
+import { blocoComoQuadro, type BlocoDetalhe } from './notaDetalhe'
 import { addHeader } from './gerarDFpdf'
 import { buildPageHeader, buildDocxBodyHeader, dataExtenso, cell, downloadBlob } from './gerarDFdocx'
 import { addHtmlToPdf, htmlToDocxBlocks, lastAutoTableFinalY } from './richTextExport'
@@ -24,6 +26,10 @@ export interface NotaParaImpressao {
   modoAgrupamento?: ModoAgrupamento // 'cnc' | 'ap' | 'nenhum'
   invest?: NotaInvestExport // preenchido para notas de tipo 'investimento'
   pl?: NotaPlExport // preenchido para notas de tipo 'patrimonio_liquido'
+  /** tabelas do mapa do imobilizado (nota 'imobilizado'), já formatadas */
+  imob?: (fmt: (v: number) => string) => TabelaExport[]
+  /** blocos de detalhe das linhas (Fase 25), impressos depois do quadro */
+  detalhes?: BlocoDetalhe[]
 }
 
 // Quotas e % não passam pelo formatador de moeda/milhares (não são valores em R$).
@@ -219,6 +225,39 @@ function subnotaInvestToPdf(doc: jsPDF, sub: SubnotaExport, margin: number, maxW
   return y + BLANK_LINE
 }
 
+// ── Tabela genérica (mapa do imobilizado): 1 coluna de nome + N de valores ──
+
+function tabelaGenericaPdf(doc: jsPDF, tab: TabelaExport, x: number, maxWidth: number, startY: number): number {
+  let y = startY
+  const pageH = doc.internal.pageSize.getHeight()
+  if (y > pageH - 50) { doc.addPage(); y = 20 }
+  if (tab.titulo) {
+    doc.setFont('helvetica', 'bold')
+    doc.setFontSize(10)
+    doc.setTextColor(20, 20, 20)
+    doc.text(tab.titulo, x, y)
+    y += 4
+  }
+  const n = tab.cabecalho.length - 1
+  const nameW = maxWidth * (n >= 6 ? 0.22 : 0.28)
+  const valW = (maxWidth - nameW) / n
+  const colStyles: Record<number, object> = { 0: { cellWidth: nameW } }
+  for (let i = 1; i <= n; i++) colStyles[i] = { cellWidth: valW, halign: 'right' as const }
+  const pageW = doc.internal.pageSize.getWidth()
+  autoTable(doc, {
+    startY: y,
+    head: [tab.cabecalho.map((h, i) => ({ content: h, styles: { halign: i === 0 ? 'left' as const : 'right' as const } }))],
+    body: tab.linhas,
+    foot: [tab.total.map((v, i) => ({ content: v, styles: { fontStyle: 'bold' as const, halign: i === 0 ? 'left' as const : 'right' as const } }))],
+    theme: 'plain',
+    styles: { fontSize: 8, cellPadding: 1.1 },
+    headStyles: { fontStyle: 'bold' },
+    columnStyles: colStyles,
+    margin: { left: x, right: pageW - x - maxWidth },
+  })
+  return lastAutoTableFinalY(doc) + BLANK_LINE
+}
+
 // ── Nota de patrimônio líquido (quadro Capital Social: 4 colunas) ──────────
 
 const HEADERS_CAPITAL = ['Sócio', 'Quotas', '%', 'Valor (R$)']
@@ -298,12 +337,12 @@ function renderQuadroPdf(doc: jsPDF, quadro: NotaQuadro, params: DFParams, x: nu
     ? undefined
     : hasDual
       ? [[
-          { content: '', styles: { fontStyle: 'bold' } },
+          { content: quadro.rotuloSubtotal ?? '', styles: { fontStyle: 'bold' } },
           { content: fmt(quadro.subtotalInicial ?? 0), styles: { fontStyle: 'bold', halign: 'right' } },
           { content: fmt(quadro.subtotalFinal), styles: { fontStyle: 'bold', halign: 'right' } },
         ]]
       : [[
-          { content: '', styles: { fontStyle: 'bold' } },
+          { content: quadro.rotuloSubtotal ?? '', styles: { fontStyle: 'bold' } },
           { content: fmt(quadro.subtotalFinal), styles: { fontStyle: 'bold', halign: 'right' } },
         ]]
 
@@ -455,6 +494,10 @@ export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[]
       y += BLANK_LINE
     }
 
+    if (nota.tipo === 'imobilizado' && nota.imob) {
+      for (const tab of nota.imob(fmt)) y = tabelaGenericaPdf(doc, tab, margin, maxWidth, y)
+    }
+
     if (nota.tipo === 'quadro') {
       const modoAgr = modoAgrupamentoEfetivo(nota)
       if (modoAgr) {
@@ -467,6 +510,18 @@ export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[]
           y = renderResumoPdf(doc, nota.quadros, params, margin, maxWidth, y, fmt)
           y += BLANK_LINE
         }
+      }
+    }
+
+    if (nota.tipo === 'quadro' && nota.detalhes?.length) {
+      for (const b of nota.detalhes) {
+        if (y > doc.internal.pageSize.getHeight() - 40) { doc.addPage(); y = 20 }
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(12)
+        doc.setTextColor(20, 20, 20)
+        for (const ln of doc.splitTextToSize(`(${b.letra}) ${b.titulo}`, maxWidth) as string[]) { doc.text(ln, margin, y); y += 5.5 }
+        y = renderQuadroPdf(doc, blocoComoQuadro(b, !!params.periodo1), params, margin, maxWidth, y, fmt)
+        y += BLANK_LINE
       }
     }
 
@@ -523,15 +578,16 @@ function quadroToDocx(quadro: NotaQuadro, params: DFParams, showLabel = false, f
   }
 
   if (!quadro.ocultarSubtotal) {
+    const rot = quadro.rotuloSubtotal ?? ''
     const subtotalCells = hasDual
       ? [
-          cell('', { size: 24, font: 'Arial', width: cw[0] }),
+          cell(rot, { bold: true, size: 24, font: 'Arial', width: cw[0] }),
           subtotalCell(fmt(quadro.subtotalInicial ?? 0), { align: AlignmentType.RIGHT, widthDxa: cw[1] }),
           spacerCell(),
           subtotalCell(fmt(quadro.subtotalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[3] }),
         ]
       : [
-          cell('', { size: 24, font: 'Arial', width: cw[0] }),
+          cell(rot, { bold: true, size: 24, font: 'Arial', width: cw[0] }),
           subtotalCell(fmt(quadro.subtotalFinal), { align: AlignmentType.RIGHT, widthDxa: cw[1] }),
         ]
     rows.push(new TableRow({ height: ROW_HEIGHT, children: subtotalCells }))
@@ -657,6 +713,38 @@ function subnotaInvestToDocx(sub: SubnotaExport, fmt: (v: number) => string): (P
   return out
 }
 
+// ── Tabela genérica (DOCX) ─────────────────────────────────────────────────
+
+function tabelaGenericaDocx(tab: TabelaExport): (Paragraph | Table)[] {
+  const n = tab.cabecalho.length - 1
+  const valDxa = n >= 6 ? 1180 : 1320
+  const widths = [TOTAL_DXA - valDxa * n, ...Array(n).fill(valDxa) as number[]]
+  const size = n >= 6 ? 18 : 20
+  const rows: TableRow[] = [new TableRow({
+    height: ROW_HEIGHT,
+    children: tab.cabecalho.map((h, i) => (i === 0
+      ? cell(h, { bold: true, size, font: 'Arial', width: widths[0] })
+      : dateHeaderCell(h, widths[i]))),
+  })]
+  for (const l of tab.linhas) {
+    rows.push(new TableRow({
+      height: ROW_HEIGHT,
+      children: l.map((v, i) => cell(v, { size, font: 'Arial', width: widths[i], align: i === 0 ? undefined : AlignmentType.RIGHT })),
+    }))
+  }
+  rows.push(new TableRow({
+    height: ROW_HEIGHT,
+    children: tab.total.map((v, i) => (i === 0
+      ? cell(v, { bold: true, size, font: 'Arial', width: widths[0] })
+      : subtotalCell(v, { align: AlignmentType.RIGHT, widthDxa: widths[i] }))),
+  }))
+  const out: (Paragraph | Table)[] = []
+  if (tab.titulo) out.push(new Paragraph({ children: [new TextRun({ text: tab.titulo, bold: true, size: 22, font: 'Arial' })] }))
+  out.push(new Table({ width: { size: TOTAL_DXA, type: WidthType.DXA }, layout: TableLayoutType.FIXED, columnWidths: widths, borders: NO_BORDERS, rows }))
+  out.push(new Paragraph({ text: '' }))
+  return out
+}
+
 // ── Nota de patrimônio líquido (DOCX) ──────────────────────────────────────
 
 const CAP_VAL_DXA = 1587
@@ -773,6 +861,10 @@ export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[
       children.push(new Paragraph({ text: '' }))
     }
 
+    if (nota.tipo === 'imobilizado' && nota.imob) {
+      for (const tab of nota.imob(fmt)) children.push(...tabelaGenericaDocx(tab))
+    }
+
     if (nota.tipo === 'quadro') {
       const modoAgr = modoAgrupamentoEfetivo(nota)
       if (modoAgr) {
@@ -786,6 +878,13 @@ export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[
           children.push(resumoToDocx(nota.quadros, params, fmt))
           children.push(new Paragraph({ text: '' }))
         }
+      }
+    }
+
+    if (nota.tipo === 'quadro' && nota.detalhes?.length) {
+      for (const b of nota.detalhes) {
+        children.push(new Paragraph({ keepNext: true, children: [new TextRun({ text: `(${b.letra}) ${b.titulo}`, bold: true, size: 24, font: 'Arial' })] }))
+        children.push(...quadroToDocx(blocoComoQuadro(b, !!params.periodo1), params, false, fmt))
       }
     }
 

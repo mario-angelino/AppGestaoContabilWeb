@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, X, Calculator } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
-import { useGrupoId } from '../../contexts/GrupoContext'
 
 interface Subgrupo {
   id: number
@@ -23,10 +22,22 @@ interface Indicador {
   desc_indicador: string
 }
 
+interface ColunaDmpl {
+  id: number
+  desc_dmpl: string
+}
+
+interface PapelDfc {
+  id: number
+  desc_dfc: string
+}
+
 interface BpDre {
   id: number
   desc_bp_dre: string
   id_class_indicador: number | null
+  id_class_dmpl: number | null
+  id_class_dfc: number | null
   class_bp_dre_subgrupo: VinculoRaw[]
 }
 
@@ -82,6 +93,8 @@ interface ModalState {
   editId: number | null
   desc: string
   idIndicador: string
+  idDmpl: string
+  idDfc: string
   vinculos: VinculoLocal[]
   addSgId: string
   addIndice: string
@@ -94,6 +107,8 @@ const MODAL_INIT: ModalState = {
   editId: null,
   desc: '',
   idIndicador: '',
+  idDmpl: '',
+  idDfc: '',
   vinculos: [],
   addSgId: '',
   addIndice: '',
@@ -124,11 +139,13 @@ export default function ClassBpDre(): JSX.Element {
   })
 
   const { data: indicadores = [] } = useQuery({
-    queryKey: ['class_indicador'],
+    // só os papéis de nível 1 (os de nível 2 marcam contas, tela Contas nos indicadores)
+    queryKey: ['class_indicador', 'nivel1'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('class_indicador')
         .select('id, sigla_indicador, desc_indicador')
+        .eq('nivel', 1)
         .order('desc_indicador')
       if (error) throw error
       return data as Indicador[]
@@ -136,12 +153,40 @@ export default function ClassBpDre(): JSX.Element {
   })
   const indicadorMap = useMemo(() => new Map(indicadores.map((c) => [c.id, c])), [indicadores])
 
+  const { data: colunasDmpl = [] } = useQuery({
+    queryKey: ['class_dmpl'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('class_dmpl')
+        .select('id, desc_dmpl')
+        .order('indice')
+      if (error) throw error
+      return data as ColunaDmpl[]
+    }
+  })
+  const dmplMap = useMemo(() => new Map(colunasDmpl.map((c) => [c.id, c])), [colunasDmpl])
+
+  // papéis da DFC que valem para item de BP/DRE (os de contas de resultado ficam na tela Contas na DFC)
+  const { data: papeisDfc = [] } = useQuery({
+    queryKey: ['class_dfc', 'bp'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('class_dfc')
+        .select('id, desc_dfc')
+        .eq('uso', 'bp')
+        .order('id')
+      if (error) throw error
+      return data as PapelDfc[]
+    }
+  })
+  const dfcMap = useMemo(() => new Map(papeisDfc.map((c) => [c.id, c])), [papeisDfc])
+
   const { data: bpDreList = [], isLoading } = useQuery({
     queryKey: ['class_bp_dre'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('class_bp_dre')
-        .select('id, desc_bp_dre, id_class_indicador, class_bp_dre_subgrupo(id, indice, id_class_subgrupo, class_subgrupo(id, sigla_subgrupo, desc_subgrupo))')
+        .select('id, desc_bp_dre, id_class_indicador, id_class_dmpl, id_class_dfc, class_bp_dre_subgrupo(id, indice, id_class_subgrupo, class_subgrupo(id, sigla_subgrupo, desc_subgrupo))')
         .order('desc_bp_dre')
       if (error) throw error
       return data as unknown as BpDre[]
@@ -157,6 +202,8 @@ export default function ClassBpDre(): JSX.Element {
       editId: bp.id,
       desc: bp.desc_bp_dre,
       idIndicador: bp.id_class_indicador != null ? String(bp.id_class_indicador) : '',
+      idDmpl: bp.id_class_dmpl != null ? String(bp.id_class_dmpl) : '',
+      idDfc: bp.id_class_dfc != null ? String(bp.id_class_dfc) : '',
       vinculos: [...bp.class_bp_dre_subgrupo]
         .sort((a, b) => (a.indice ?? 9999) - (b.indice ?? 9999))
         .map((v) => ({
@@ -195,10 +242,20 @@ export default function ClassBpDre(): JSX.Element {
       setModal((m) => ({ ...m, error: 'Papel nos indicadores inválido.' }))
       return
     }
+    const idDmpl = modal.idDmpl !== '' ? Number(modal.idDmpl) : null
+    if (idDmpl != null && !dmplMap.has(idDmpl)) {
+      setModal((m) => ({ ...m, error: 'Coluna na DMPL inválida.' }))
+      return
+    }
+    const idDfc = modal.idDfc !== '' ? Number(modal.idDfc) : null
+    if (idDfc != null && !dfcMap.has(idDfc)) {
+      setModal((m) => ({ ...m, error: 'Papel na DFC inválido.' }))
+      return
+    }
     setModal((m) => ({ ...m, saving: true, error: '' }))
     try {
       let bpId = modal.editId
-      const campos = { desc_bp_dre: modal.desc.trim(), id_class_indicador: idIndicador }
+      const campos = { desc_bp_dre: modal.desc.trim(), id_class_indicador: idIndicador, id_class_dmpl: idDmpl, id_class_dfc: idDfc }
 
       if (bpId) {
         const { data: upd, error } = await supabase
@@ -263,16 +320,14 @@ export default function ClassBpDre(): JSX.Element {
     [subgrupos, modal.vinculos]
   )
 
-  // ── Campos Calculados (por grupo empresarial; o BP/DRE é global) ──────────
+  // ── Campos Calculados (globais, como o BP/DRE; §1-L) ──────────────────────
 
-  const idGrupo = useGrupoId()
   const { data: camposList = [] } = useQuery({
-    queryKey: ['df_campo_calculado', idGrupo],
+    queryKey: ['df_campo_calculado'],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('df_campo_calculado')
         .select('id, nome, tipo_df, fl_indentado, df_campo_calculado_operando!id_campo_calculado(id, id_class_bp_dre, id_campo_calculado_ref, sinal)')
-        .eq('id_grupo_empresarial', idGrupo)
         .order('nome')
       if (error) throw error
       return data as unknown as CampoRaw[]
@@ -326,7 +381,7 @@ export default function ClassBpDre(): JSX.Element {
         const { error: delErr } = await supabase.from('df_campo_calculado_operando').delete().eq('id_campo_calculado', campoId)
         if (delErr) throw new Error(delErr.message)
       } else {
-        const { data, error } = await supabase.from('df_campo_calculado').insert({ nome: campoModal.nome.trim(), tipo_df: campoModal.tipoDf, fl_indentado: campoModal.flIndentado, id_grupo_empresarial: idGrupo }).select('id').single()
+        const { data, error } = await supabase.from('df_campo_calculado').insert({ nome: campoModal.nome.trim(), tipo_df: campoModal.tipoDf, fl_indentado: campoModal.flIndentado }).select('id').single()
         if (error) throw new Error(error.message)
         campoId = data.id
       }
@@ -412,13 +467,19 @@ export default function ClassBpDre(): JSX.Element {
                 <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">
                   Papel nos indicadores
                 </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                  Coluna na DMPL
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">
+                  Papel na DFC
+                </th>
                 <th className="w-20 px-4 py-3" />
               </tr>
             </thead>
             <tbody>
               {bpDreList.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="text-center py-12 text-gray-400 text-sm">
+                  <td colSpan={6} className="text-center py-12 text-gray-400 text-sm">
                     Nenhum registro encontrado.
                   </td>
                 </tr>
@@ -455,6 +516,24 @@ export default function ClassBpDre(): JSX.Element {
                           title={indicadorMap.get(bp.id_class_indicador)!.sigla_indicador}
                         >
                           {indicadorMap.get(bp.id_class_indicador)!.desc_indicador}
+                        </span>
+                      ) : (
+                        <span className="text-gray-300 text-xs">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {bp.id_class_dmpl != null && dmplMap.has(bp.id_class_dmpl) ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-violet-50 text-violet-700">
+                          {dmplMap.get(bp.id_class_dmpl)!.desc_dmpl}
+                        </span>
+                      ) : (
+                        <span className="text-gray-300 text-xs">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {bp.id_class_dfc != null && dfcMap.has(bp.id_class_dfc) ? (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-700">
+                          {dfcMap.get(bp.id_class_dfc)!.desc_dfc}
                         </span>
                       ) : (
                         <span className="text-gray-300 text-xs">—</span>
@@ -757,6 +836,43 @@ export default function ClassBpDre(): JSX.Element {
                 </select>
                 <p className="text-xs text-gray-400 mt-1">
                   Diz como o item entra no cálculo dos indicadores (ex.: estoque, disponível, custo).
+                </p>
+              </div>
+
+              {/* Coluna na DMPL */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Coluna na DMPL</label>
+                <select
+                  value={modal.idDmpl}
+                  onChange={(e) => setModal((m) => ({ ...m, idDmpl: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">— nenhuma —</option>
+                  {colunasDmpl.map((c) => (
+                    <option key={c.id} value={c.id}>{c.desc_dmpl}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-400 mt-1">
+                  Só para itens do patrimônio líquido: em que coluna o item aparece na DMPL.
+                </p>
+              </div>
+
+              {/* Papel na DFC */}
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Papel na DFC</label>
+                <select
+                  value={modal.idDfc}
+                  onChange={(e) => setModal((m) => ({ ...m, idDfc: e.target.value }))}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">— nenhum —</option>
+                  {papeisDfc.map((c) => (
+                    <option key={c.id} value={c.id}>{c.desc_dfc}</option>
+                  ))}
+                </select>
+                <p className="text-xs text-gray-400 mt-1">
+                  Só para itens de ativo e passivo: em que atividade a variação entra na DFC. Vale para todos os grupos;
+                  a exceção de uma conta fica na tela Contas na DFC. Itens de PL e de resultado ficam sem papel.
                 </p>
               </div>
 

@@ -14,8 +14,7 @@ import {
   TrendingUp,
   Network,
   Users,
-  Gauge,
-} from 'lucide-react'
+  Gauge, Tags, Columns3, Banknote, Warehouse, Boxes, BookText } from 'lucide-react'
 import { usePerfil } from '../lib/usePerfil'
 import { useAuth } from '../contexts/AuthContext'
 import { useActivePlan } from '../contexts/ActivePlanContext'
@@ -105,6 +104,7 @@ export default function Sidebar(): JSX.Element {
           <>
             <NavItem to="/planos" icon={<BookOpen size={16} />} label="Planos de Contas" />
             <NavItem to="/balancetes" icon={<Scale size={16} />} label="Balancetes" end />
+            <NavItem to="/razao-imobilizado" icon={<BookText size={16} />} label="Razão do Imobilizado" end />
           </>
         )}
 
@@ -125,6 +125,11 @@ export default function Sidebar(): JSX.Element {
             <NavItem to="/crud/bpdre" icon={<BarChart2 size={16} />} label="BP/DRE" end />
             <NavItem to="/crud/nota-explicativa" icon={<FileText size={16} />} label="Nota Explicativa" end />
             <NavItem to="/crud/papel-trabalho" icon={<Briefcase size={16} />} label="Papel de Trabalho" end />
+            <NavItem to="/crud/dmpl" icon={<Columns3 size={16} />} label="Colunas da DMPL" end />
+            <NavItem to="/crud/contas-indicadores" icon={<Tags size={16} />} label="Contas nos Indicadores" end />
+            <NavItem to="/crud/contas-dfc" icon={<Banknote size={16} />} label="Contas na DFC" end />
+            <NavItem to="/crud/imobilizado" icon={<Boxes size={16} />} label="Classes do Imobilizado" end />
+            <NavItem to="/crud/contas-imobilizado" icon={<Warehouse size={16} />} label="Contas do Imobilizado" end />
 
             <SectionLabel label="Administração" />
             <NavItem to="/admin/grupos" icon={<Network size={16} />} label="Grupos Empresariais" end />

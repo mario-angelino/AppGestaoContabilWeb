@@ -1,0 +1,6 @@
+# hooks e scripts de shell precisam de LF (CRLF quebra o sh)
+.githooks/* text eol=lf
+*.sh text eol=lf
+# migrations e database.md: o check:database compara os dois
+*.sql text eol=lf
+database.md text eol=lf

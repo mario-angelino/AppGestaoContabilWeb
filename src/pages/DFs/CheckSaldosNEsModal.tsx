@@ -439,7 +439,7 @@ export default function CheckSaldosNEsModal({ params, dfFinal, dfInicial, tipoAt
 
           {!carregando && !erro && (
             <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-white shadow-[0_1px_0_0_#e5e7eb] z-10">
+              <thead className="sticky top-0 bg-white shadow-[0_1px_0_0_var(--color-gray-200)] z-10">
                 <tr>
                   <th className="text-left py-2.5 px-4 text-xs font-semibold text-gray-500 uppercase tracking-wide w-[35%]">
                     Descrição

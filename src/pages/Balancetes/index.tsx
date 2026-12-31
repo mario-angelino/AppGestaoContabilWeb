@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { pickFileWithName } from '../../lib/fileUtils'
 import { FORMATOS, resolverFormatos, diferencaFechamento, arquivoPareceDaEmpresa, ajustarAoPlano, type PlanoChave, type FormatoBalancete, type ParsedRow } from '../../lib/balanceteParsers'
 import { calcularDF, isAtivoSg, isPLSg, type SubgrupoVal, type BpDreSubgrupoLink, type PlanoItem, type GrupoVal } from '../../lib/dfUtils'
+import { PAGINA, CabecalhoPagina, CartaoFiltros, CampoFiltro, SELECT_FILTRO, BOTAO_PRIMARIO, BOTAO_SECUNDARIO, CARTAO_TABELA, AvisoVazio, Carregando } from '../../components/pagina'
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -1635,38 +1636,30 @@ export default function Balancetes(): JSX.Element {
   // ── Render ───────────────────────────────────────────────────────────────
 
   return (
-    <div className="p-8">
-
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-gray-800">Balancetes</h2>
-        {vigenciaId && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowSaldoValidacao(true)}
-              className="flex items-center gap-2 bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-800 transition-colors"
-            >
+    <div className={PAGINA}>
+      <CabecalhoPagina
+        titulo="Balancetes"
+        subtitulo={vigenciaId ? `${balancetes.length} balancete${balancetes.length !== 1 ? 's' : ''} importado${balancetes.length !== 1 ? 's' : ''} nesta vigência` : 'Balancetes mensais importados, por vigência'}
+        acoes={vigenciaId && (
+          <>
+            <button onClick={() => setShowSaldoValidacao(true)} className={BOTAO_SECUNDARIO}>
               <ListChecks size={16} />
               Validar Saldos
             </button>
-            <button
-              onClick={() => setImportOpen(true)}
-              className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
-            >
+            <button onClick={() => setImportOpen(true)} className={BOTAO_PRIMARIO}>
               <Upload size={16} />
               Importar Balancete
             </button>
-          </div>
+          </>
         )}
-      </div>
+      />
 
-      {/* Filtro de vigência */}
-      <div className="mb-6">
-        <label className="block text-sm font-medium text-gray-700 mb-1">Vigência</label>
+      <CartaoFiltros>
+        <CampoFiltro rotulo="Vigência">
         <select
           value={vigenciaId ?? ''}
           onChange={(e) => setVigenciaId(e.target.value ? Number(e.target.value) : null)}
-          className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-96"
+          className={`${SELECT_FILTRO} min-w-[22rem]`}
         >
           <option value="">— Selecione uma vigência —</option>
           {vigencias.map((v) => (
@@ -1675,24 +1668,18 @@ export default function Balancetes(): JSX.Element {
             </option>
           ))}
         </select>
-      </div>
+        </CampoFiltro>
+      </CartaoFiltros>
 
       {/* Conteúdo */}
       {!vigenciaId ? (
-        <div className="flex flex-col items-center justify-center py-24 text-gray-300 gap-3">
-          <Building2 size={40} />
-          <p className="text-sm text-gray-400">Selecione uma vigência para ver os balancetes.</p>
-        </div>
+        <AvisoVazio icone={<Building2 size={40} />}>Selecione uma vigência para ver os balancetes.</AvisoVazio>
       ) : isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <Carregando />
       ) : balancetes.length === 0 ? (
-        <div className="text-center py-20 text-gray-400 text-sm">
-          Nenhum balancete importado para esta vigência.
-        </div>
+        <AvisoVazio>Nenhum balancete importado para esta vigência.</AvisoVazio>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className={CARTAO_TABELA}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">

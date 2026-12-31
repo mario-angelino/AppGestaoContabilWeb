@@ -5,15 +5,16 @@
 // Somente usuário interno (rota dentro de SomenteInterno; a RLS barra a gravação do cliente).
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, BookText, CheckCircle2, Loader2, Trash2, Upload, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Loader2, Trash2, Upload, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { useGrupoId } from '../../contexts/GrupoContext'
-import { pickFileWithName } from '../../lib/fileUtils'
+import { pickFilesWithName } from '../../lib/fileUtils'
 import { fmtMoeda } from '../../lib/dfUtils'
 import { ROTULO_FONTE, type FonteRazao } from '../../lib/razaoParsers'
 import { fetchImportacoesRazao, type ImportacaoRazao } from '../../lib/imobilizado'
 import { prepararImportacao, gravarMes, type Preparacao } from './importar'
+import { PAGINA_FIXA, TOPO_FIXO, CORPO_FIXO, CabecalhoPagina, CartaoFiltros, CampoFiltro, SELECT_FILTRO, BOTAO_PRIMARIO, CARTAO_TABELA, TABELA, TR_CABECALHO, TH, TR, TD, AvisoVazio, Carregando } from '../../components/pagina'
 import LancamentosImobModal from './LancamentosImobModal'
 
 interface Empresa { id: number; abreviacao: string; razao_social: string; cnpj: string | null }
@@ -21,6 +22,7 @@ interface Empresa { id: number; abreviacao: string; razao_social: string; cnpj: 
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const rotMes = (ano: number, mes: number) => `${MESES[mes - 1]}/${ano}`
 const MAX_BYTES = 150 * 1024 * 1024
+const MAX_ARQUIVOS = 300
 
 export default function RazaoImobilizado(): JSX.Element {
   const idGrupo = useGrupoId()
@@ -59,12 +61,13 @@ export default function RazaoImobilizado(): JSX.Element {
   async function escolherArquivo() {
     if (!empresa) return
     setErro(null); setAviso(null); setPrep(null)
-    const f = await pickFileWithName('.csv,.txt,.xlsx,.xls')
-    if (!f) return
-    if (f.buf.byteLength > MAX_BYTES) { setErro('Arquivo maior que 150 MB.'); return }
+    const fs = await pickFilesWithName('.csv,.txt,.xlsx,.xls')
+    if (!fs) return
+    if (fs.length > MAX_ARQUIVOS) { setErro(`Selecione no máximo ${MAX_ARQUIVOS} arquivos por vez.`); return }
+    if (fs.reduce((s, f) => s + f.buf.byteLength, 0) > MAX_BYTES) { setErro('Arquivos com mais de 150 MB no total.'); return }
     setPreparando(true)
     try {
-      const p = await prepararImportacao(empresa.id, f.buf, f.name, empresa.cnpj)
+      const p = await prepararImportacao(empresa.id, fs.map(f => ({ nome: f.name, buf: f.buf })), empresa.cnpj)
       if (!p.meses.length) throw new Error('Nenhum lançamento das contas do imobilizado classificadas foi encontrado no arquivo.')
       setPrep(p)
       // padrão: meses com plano; não marca o que substituiria importação de outra fonte
@@ -125,46 +128,43 @@ export default function RazaoImobilizado(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex-shrink-0 border-b border-gray-200 bg-white px-8 pt-5 pb-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <BookText size={22} className="text-blue-600" />
-            <div>
-              <h1 className="text-lg font-semibold text-gray-900">Razão do imobilizado</h1>
-              <p className="text-sm text-gray-500 mt-0.5">
-                Lançamentos das contas do imobilizado, por mês: razão Apollo (CSV), razão NBS (XLSX) ou ECD. Reimportar um mês substitui o anterior.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <select
-              value={empresa?.id ?? ''}
-              onChange={e => { setEmpresaId(Number(e.target.value)); setPrep(null); setErro(null); setAviso(null) }}
-              className="text-sm border border-gray-300 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              {empresas.map(e => <option key={e.id} value={e.id}>{e.abreviacao} — {e.razao_social}</option>)}
-            </select>
+    <div className={PAGINA_FIXA}>
+      <div className={TOPO_FIXO}>
+        <CabecalhoPagina
+          titulo="Razão do imobilizado"
+          subtitulo="Lançamentos das contas do imobilizado, por mês: razão Apollo (CSV), NBS (XLSX), Sienge (CSV/XLSX) ou ECD. Reimportar um mês substitui o anterior."
+          acoes={
             <button
               onClick={escolherArquivo}
               disabled={!empresa || preparando || gravando != null}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
+              className={BOTAO_PRIMARIO}
             >
-              {preparando ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
-              {preparando ? 'Lendo arquivo...' : 'Importar arquivo'}
+              {preparando ? <Loader2 size={16} className="animate-spin" /> : <Upload size={16} />}
+              {preparando ? 'Lendo arquivo...' : 'Importar arquivo(s)'}
             </button>
-          </div>
-        </div>
+          }
+        />
+        <CartaoFiltros>
+          <CampoFiltro rotulo="Empresa">
+            <select
+              value={empresa?.id ?? ''}
+              onChange={e => { setEmpresaId(Number(e.target.value)); setPrep(null); setErro(null); setAviso(null) }}
+              className={`${SELECT_FILTRO} min-w-[22rem]`}
+            >
+              {empresas.map(e => <option key={e.id} value={e.id}>{e.abreviacao} — {e.razao_social}</option>)}
+            </select>
+          </CampoFiltro>
+        </CartaoFiltros>
         {erro && <p className="text-sm text-red-700">{erro}</p>}
         {aviso && <p className="text-sm text-emerald-700">{aviso}</p>}
       </div>
 
-      <div className="flex-1 overflow-auto bg-gray-50 px-8 py-4 space-y-6">
+      <div className={`${CORPO_FIXO} space-y-6`}>
         {prep && (
-          <section className="bg-white rounded-xl shadow-sm p-4 space-y-3">
+          <section className="bg-white rounded-xl shadow-sm p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold text-gray-900">Prévia — {prep.arquivo}</h2>
+                <h2 className="text-sm font-semibold text-gray-900 truncate max-w-3xl" title={prep.arquivo}>Prévia — {prep.arquivo}</h2>
                 <p className="text-xs text-gray-500">
                   {ROTULO_FONTE[prep.fonte]} · {prep.contasNoArquivo} contas no arquivo
                   {prep.linhasInvalidas > 0 && <> · <span className="text-amber-700">{prep.linhasInvalidas} linhas ilegíveis ignoradas</span></>}
@@ -186,6 +186,14 @@ export default function RazaoImobilizado(): JSX.Element {
                 <AlertTriangle size={13} className="inline mr-1" />
                 {prep.contasSemClasse.length} {prep.contasSemClasse.length === 1 ? 'conta parece' : 'contas parecem'} do imobilizado mas não {prep.contasSemClasse.length === 1 ? 'tem' : 'têm'} classe e {prep.contasSemClasse.length === 1 ? 'ficou' : 'ficaram'} de fora:{' '}
                 {prep.contasSemClasse.slice(0, 6).map(c => `${c.conta} ${c.desc}`).join('; ')}{prep.contasSemClasse.length > 6 ? '…' : ''}
+              </p>
+            )}
+            {prep.contasAusentes.length > 0 && (
+              <p className="text-xs text-red-700 bg-red-50 rounded-lg px-3 py-2">
+                <AlertTriangle size={13} className="inline mr-1" />
+                {prep.contasAusentes.length} {prep.contasAusentes.length === 1 ? 'conta classificada não veio' : 'contas classificadas não vieram'} em nenhum arquivo
+                (a importação substitui o mês inteiro; selecione os arquivos de todas as contas juntos):{' '}
+                {prep.contasAusentes.slice(0, 8).map(c => `${c.conta} ${c.desc}`).join('; ')}{prep.contasAusentes.length > 8 ? '…' : ''}
               </p>
             )}
             <table className="w-full text-sm">
@@ -256,34 +264,50 @@ export default function RazaoImobilizado(): JSX.Element {
         <section className="space-y-3">
           <h2 className="text-sm font-semibold text-gray-700">Meses importados {empresa ? `— ${empresa.abreviacao}` : ''}</h2>
           {loadingImp ? (
-            <div className="flex items-center text-gray-500 text-sm"><Loader2 className="animate-spin mr-2" size={16} /> Carregando...</div>
+            <Carregando />
           ) : importacoes.length === 0 ? (
-            <p className="text-sm text-gray-500">Nenhum mês importado para esta empresa.</p>
-          ) : anos.map(ano => (
-            <div key={ano} className="bg-white rounded-xl shadow-sm overflow-hidden">
-              <div className="px-4 py-2 bg-gray-100 text-xs font-semibold text-gray-600">{ano}</div>
-              <table className="w-full text-sm">
-                <tbody>
-                  {importacoes.filter(i => i.ano === ano).map(i => (
-                    <tr key={i.id} className="border-t border-gray-100 hover:bg-gray-50">
-                      <td className="px-4 py-1.5 font-medium w-24">
-                        <button onClick={() => setVerMes({ ano: i.ano, mes: i.mes })} className="text-blue-700 hover:underline">{rotMes(i.ano, i.mes)}</button>
-                      </td>
-                      <td className="px-2 py-1.5 text-xs text-gray-500 w-20">{i.fonte as FonteRazao}</td>
-                      <td className="px-2 py-1.5 text-xs text-gray-500 truncate max-w-xs" title={i.arquivo}>{i.arquivo}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums text-xs">{i.qtd} lanç.</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums text-xs">D {fmtMoeda(i.debito)}</td>
-                      <td className="px-2 py-1.5 text-right tabular-nums text-xs">C {fmtMoeda(i.credito)}</td>
-                      <td className="px-2 py-1.5 text-xs text-gray-400">{new Date(i.data).toLocaleDateString('pt-BR')} {i.usuario ?? ''}</td>
-                      <td className="px-2 py-1.5 w-8">
-                        <button onClick={() => setExcluir(i)} title="Excluir o mês" className="text-gray-300 hover:text-red-600"><Trash2 size={14} /></button>
-                      </td>
+            <AvisoVazio>Nenhum mês importado para esta empresa.</AvisoVazio>
+          ) : (
+            <div className={CARTAO_TABELA}>
+              <table className={TABELA}>
+                <thead>
+                  <tr className={TR_CABECALHO}>
+                    <th className={TH}>Mês</th>
+                    <th className={TH}>Fonte</th>
+                    <th className={TH}>Arquivo</th>
+                    <th className={`${TH} !text-right`}>Lançamentos</th>
+                    <th className={`${TH} !text-right`}>Débitos</th>
+                    <th className={`${TH} !text-right`}>Créditos</th>
+                    <th className={TH}>Importado em</th>
+                    <th className="w-12 px-4 py-3" />
+                  </tr>
+                </thead>
+                {anos.map(ano => (
+                  <tbody key={ano}>
+                    <tr className="bg-gray-50/70 border-b border-gray-100">
+                      <td colSpan={8} className="px-4 py-1.5 text-xs font-semibold text-gray-500">{ano}</td>
                     </tr>
-                  ))}
-                </tbody>
+                    {importacoes.filter(i => i.ano === ano).map(i => (
+                      <tr key={i.id} className={TR}>
+                        <td className={`${TD} font-medium`}>
+                          <button onClick={() => setVerMes({ ano: i.ano, mes: i.mes })} className="text-blue-700 hover:underline">{rotMes(i.ano, i.mes)}</button>
+                        </td>
+                        <td className={`${TD} text-xs text-gray-500`}>{i.fonte as FonteRazao}</td>
+                        <td className={`${TD} text-xs text-gray-500 truncate max-w-xs`} title={i.arquivo}>{i.arquivo}</td>
+                        <td className={`${TD} text-right tabular-nums text-gray-700`}>{i.qtd}</td>
+                        <td className={`${TD} text-right tabular-nums text-gray-700`}>{fmtMoeda(i.debito)}</td>
+                        <td className={`${TD} text-right tabular-nums text-gray-700`}>{fmtMoeda(i.credito)}</td>
+                        <td className={`${TD} text-xs text-gray-500`}>{new Date(i.data).toLocaleDateString('pt-BR')} {i.usuario ?? ''}</td>
+                        <td className={TD}>
+                          <button onClick={() => setExcluir(i)} title="Excluir o mês" className="p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={14} /></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
               </table>
             </div>
-          ))}
+          )}
         </section>
       </div>
 

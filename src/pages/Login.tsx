@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { APP_NAME } from '../lib/appConfig'
+import SeloAmbiente from '../components/SeloAmbiente'
+import SeletorTema from '../components/SeletorTema'
 
 export default function Login(): JSX.Element {
   const { user, signIn } = useAuth()
@@ -29,10 +31,16 @@ export default function Login(): JSX.Element {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-      <div className="bg-white rounded-2xl shadow-lg p-10 w-full max-w-sm">
+    <div className="min-h-screen bg-fundo flex items-center justify-center p-4">
+      <div className="relative bg-white rounded-3xl border border-gray-100 p-10 w-full max-w-sm shadow-xl">
+        <div className="absolute top-4 right-4">
+          <SeletorTema />
+        </div>
         <div className="mb-8 flex flex-col items-center">
-          <h1 className="text-xl font-bold text-gray-900 text-center">{APP_NAME}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl font-bold text-gray-900 text-center">{APP_NAME}</h1>
+            <SeloAmbiente />
+          </div>
           <p className="text-sm text-gray-500 mt-1">Faça login para continuar</p>
         </div>
 

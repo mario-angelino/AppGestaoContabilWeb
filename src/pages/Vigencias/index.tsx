@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, X, Building2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useGrupoId } from '../../contexts/GrupoContext'
+import { PAGINA, CabecalhoPagina, CartaoFiltros, CampoFiltro, SELECT_FILTRO, BOTAO_PRIMARIO, CARTAO_TABELA, AvisoVazio, Carregando } from '../../components/pagina'
 
 interface Empresa {
   id: number
@@ -176,55 +177,46 @@ export default function Vigencias(): JSX.Element {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <div className="p-8">
-
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-gray-800">Vigências</h2>
-        {empresaId && (
-          <button
-            onClick={openNew}
-            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
-          >
+    <div className={PAGINA}>
+      <CabecalhoPagina
+        titulo="Vigências"
+        subtitulo={empresaId ? `${vigencias.length} vigência${vigencias.length !== 1 ? 's' : ''} cadastrada${vigencias.length !== 1 ? 's' : ''}` : 'Ano e plano de contas de cada empresa'}
+        acoes={empresaId && (
+          <button onClick={openNew} className={BOTAO_PRIMARIO}>
             <Plus size={16} />
             Nova Vigência
           </button>
         )}
-      </div>
+      />
+
 
       {/* Filtro de empresa */}
-      <div className="mb-6">
-        <label className="block text-sm font-medium text-gray-700 mb-1">Empresa</label>
+<CartaoFiltros>
+        <CampoFiltro rotulo="Empresa">
         <select
           value={empresaId ?? ''}
           onChange={(e) => setEmpresaId(e.target.value ? Number(e.target.value) : null)}
-          className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-96"
+          className={`${SELECT_FILTRO} min-w-[22rem]`}
         >
           <option value="">— Selecione uma empresa —</option>
           {empresas.map((e) => (
             <option key={e.id} value={e.id}>
               {e.abreviacao} — {e.razao_social}
             </option>
-          ))}
+))}
         </select>
-      </div>
+        </CampoFiltro>
+      </CartaoFiltros>
 
       {/* Conteúdo principal */}
       {!empresaId ? (
-        <div className="flex flex-col items-center justify-center py-24 text-gray-300 gap-3">
-          <Building2 size={40} />
-          <p className="text-sm text-gray-400">Selecione uma empresa para ver as vigências.</p>
-        </div>
+<AvisoVazio icone={<Building2 size={40} />}>Selecione uma empresa para ver as vigências.</AvisoVazio>
       ) : isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <Carregando />
       ) : vigencias.length === 0 ? (
-        <div className="text-center py-20 text-gray-400 text-sm">
-          Nenhuma vigência cadastrada para esta empresa.
-        </div>
+        <AvisoVazio>Nenhuma vigência cadastrada para esta empresa.</AvisoVazio>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className={CARTAO_TABELA}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">

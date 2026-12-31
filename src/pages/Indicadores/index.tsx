@@ -11,9 +11,11 @@ import {
   CATEGORIAS, INDICADORES, REFERENCIAS, kanitzFatores, textoPendencia,
   type CategoriaId, type Faixa, type IndicadorDef,
 } from './catalogo'
+import { PAGINA_FIXA, TOPO_FIXO, CORPO_FIXO, ABAS, classeAba, CabecalhoPagina, CartaoFiltros, CampoFiltro, SELECT_FILTRO, BOTAO_PRIMARIO, classePilula } from '../../components/pagina'
 import {
   HORIZONTE, fmtIndice, fmtMoeda, fmtNumero, formatar, montarSerie, numero, type Serie,
 } from './serie'
+import { COR, EIXO_X, EIXO_Y, GRADE, MARGEM, PONTO, PONTO_ATIVO, CURSOR_LINHA, Legenda, TooltipCartao } from '../../components/graficos'
 
 const COR_FAIXA: Record<Faixa, { dot: string; texto: string; rotulo: string }> = {
   bom: { dot: 'bg-emerald-500', texto: 'text-emerald-700', rotulo: 'Bom' },
@@ -120,63 +122,55 @@ export default function Indicadores(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className={PAGINA_FIXA}>
       {/* Título e filtros */}
-      <div className="flex-shrink-0 border-b border-gray-200 bg-white">
-        <div className="px-8 pt-5 pb-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Gauge size={22} className="text-blue-600" />
-            <div>
-              <h1 className="text-lg font-semibold text-gray-900">Indicadores</h1>
-              <p className="text-sm text-gray-500 mt-0.5">Últimos 12 meses e projeção dos 12 seguintes pela tendência histórica</p>
-            </div>
-          </div>
+      <div className={TOPO_FIXO}>
+        <CabecalhoPagina
+          titulo="Indicadores"
+          subtitulo="Últimos 12 meses e projeção dos 12 seguintes pela tendência histórica"
+          acoes={
+            <button
+              onClick={exportarPdf}
+              disabled={mes == null || data.isLoading || gerandoPdf}
+              className={BOTAO_PRIMARIO}
+              title="Exporta todos os indicadores, de todas as categorias, com os filtros atuais"
+            >
+              {gerandoPdf ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />}
+              Exportar PDF
+            </button>
+          }
+        />
+        {erroPdf && <p className="text-xs text-red-700">Erro ao gerar o PDF: {erroPdf}</p>}
 
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-gray-500 font-medium">Ano</span>
-              <select
+        <CartaoFiltros>
+          <CampoFiltro rotulo="Ano">
+            <select
                 value={ano}
                 onChange={e => { const next = new URLSearchParams(params); next.set('ano', e.target.value); next.delete('mes'); setParams(next, { replace: true }) }}
-                className="text-sm border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className={SELECT_FILTRO}
               >
                 {anos.length === 0 && <option value={currentYear}>{currentYear}</option>}
                 {anos.map(a => <option key={a} value={a}>{a}</option>)}
               </select>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xs text-gray-500 font-medium">Mês de referência</span>
-              <select
+          </CampoFiltro>
+          <CampoFiltro rotulo="Mês de referência">
+            <select
                 value={mes ?? ''}
                 onChange={e => setParam('mes', e.target.value || null)}
                 disabled={mesesComDados.length === 0}
-                className="text-sm border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+                className={SELECT_FILTRO}
               >
                 {mesesComDados.length === 0 && <option value="">—</option>}
                 {mesesComDados.map(m => (
                   <option key={m.mes} value={m.mes}>{MES_ABREV[m.mes - 1]}{m.completo ? '' : ' (parcial)'}</option>
                 ))}
               </select>
-            </div>
-            <button
-              onClick={exportarPdf}
-              disabled={mes == null || data.isLoading || gerandoPdf}
-              className="flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
-              title="Exporta todos os indicadores, de todas as categorias, com os filtros atuais"
-            >
-              {gerandoPdf ? <Loader2 size={15} className="animate-spin" /> : <FileDown size={15} />}
-              Exportar PDF
-            </button>
-          </div>
-        </div>
-        {erroPdf && <p className="px-8 pb-3 text-xs text-red-700">Erro ao gerar o PDF: {erroPdf}</p>}
-
-        {empresas.length > 1 && (
-          <div className="px-8 pb-4 flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs text-gray-500 font-medium">Empresa</span>
-            <button
+          </CampoFiltro>
+          {empresas.length > 1 && (
+            <CampoFiltro rotulo="Empresa">
+              <button
               onClick={() => setParam('empresas', null)}
-              className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${selecionadas.length === 0 ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+              className={classePilula(selecionadas.length === 0)}
             >
               Todas
             </button>
@@ -184,25 +178,22 @@ export default function Indicadores(): JSX.Element {
               <button
                 key={e.id}
                 onClick={() => toggleEmpresa(e.id)}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${selecionadas.includes(e.id) ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+                className={classePilula(selecionadas.includes(e.id))}
               >
                 {e.abreviacao}
               </button>
             ))}
-          </div>
-        )}
+            </CampoFiltro>
+          )}
+        </CartaoFiltros>
 
         {/* Abas por categoria (mesmo estilo das DFs) */}
-        <div className="flex px-8 overflow-x-auto">
+        <div className={ABAS}>
           {CATEGORIAS.map(c => (
             <button
               key={c.id}
               onClick={() => setParam('cat', c.id === CATEGORIAS[0].id ? null : c.id)}
-              className={`whitespace-nowrap px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                c.id === cat
-                  ? 'border-blue-600 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
+              className={classeAba(c.id === cat)}
             >
               {c.nome}
             </button>
@@ -211,7 +202,7 @@ export default function Indicadores(): JSX.Element {
       </div>
 
       {/* Conteúdo */}
-      <div className="flex-1 overflow-y-auto bg-gray-50 px-8 py-6">
+      <div className={CORPO_FIXO}>
         {data.isLoading ? (
           <div className="flex items-center justify-center h-48 text-gray-500">
             <Loader2 className="animate-spin mr-2" size={20} /> Carregando dados...
@@ -303,7 +294,7 @@ function PainelIndicador({ def, serie, pendentes, onInfo }: {
   }, [serie, proj])
 
   return (
-    <div className="bg-white rounded-xl shadow-sm p-5">
+    <div className="bg-white rounded-2xl shadow-sm p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
@@ -342,26 +333,44 @@ function PainelIndicador({ def, serie, pendentes, onInfo }: {
           {r && 'erro' in r && <p className="mt-2 text-xs text-gray-400">{atual.p.rotulo}: {r.erro}</p>}
 
           {def.formato !== 'texto' && dadosGrafico.some(d => d.real != null) && (
-            <div className="h-44 mt-3">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={dadosGrafico} margin={{ top: 4, right: 8, left: 4, bottom: 0 }}>
-                  <CartesianGrid stroke="#f3f4f6" vertical={false} />
-                  <XAxis dataKey="rotulo" tick={{ fontSize: 10, fill: '#9ca3af' }} interval={1} />
-                  <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} width={64} domain={['auto', 'auto']}
-                    tickFormatter={(v: number) => fmtNumero(v, def.formato)} />
-                  <Tooltip
-                    formatter={(v, nome) => {
-                      if (Array.isArray(v)) return [`${fmtNumero(Number(v[0]), def.formato)} a ${fmtNumero(Number(v[1]), def.formato)}`, 'Faixa provável']
-                      return [typeof v === 'number' ? fmtNumero(v, def.formato) : '—', nome === 'real' ? 'Realizado' : 'Projeção']
-                    }}
-                    labelStyle={{ fontSize: 11 }} contentStyle={{ fontSize: 11 }}
-                  />
-                  {proj && <ReferenceLine x={serie.historico[serie.historico.length - 1].p.rotulo} stroke="#d1d5db" strokeDasharray="3 3" />}
-                  <Area dataKey="banda" stroke="none" fill="#bfdbfe" fillOpacity={0.5} isAnimationActive={false} connectNulls />
-                  <Line dataKey="real" stroke="#1f2937" strokeWidth={2} dot={{ r: 2 }} connectNulls isAnimationActive={false} />
-                  <Line dataKey="prev" stroke="#2563eb" strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls isAnimationActive={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
+            <div className="mt-4">
+              <Legenda itens={[
+                { nome: 'Realizado', cor: COR.azul, tipo: 'linha' },
+                ...(proj ? [
+                  { nome: 'Projeção', cor: COR.laranja, tipo: 'linha' as const },
+                  { nome: 'Faixa provável', cor: 'color-mix(in oklab, var(--g-laranja) 22%, transparent)' },
+                ] : []),
+              ]} />
+              <div className="h-44 mt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={dadosGrafico} margin={MARGEM}>
+                    <CartesianGrid {...GRADE} />
+                    <XAxis dataKey="rotulo" {...EIXO_X} tick={{ ...EIXO_X.tick, fontSize: 10 }} interval={1} />
+                    <YAxis {...EIXO_Y} tick={{ ...EIXO_Y.tick, fontSize: 10 }} width={60} domain={['auto', 'auto']}
+                      tickFormatter={(v: number) => fmtNumero(v, def.formato)} />
+                    <Tooltip
+                      cursor={CURSOR_LINHA}
+                      content={
+                        <TooltipCartao
+                          formatar={(v, k) => [k === 'real' ? 'Realizado' : 'Projeção', fmtNumero(v, def.formato)]}
+                          formatarFaixa={(a, b) => ['Faixa provável', `${fmtNumero(a, def.formato)} a ${fmtNumero(b, def.formato)}`]}
+                        />
+                      }
+                    />
+                    {proj && (
+                      <ReferenceLine
+                        x={serie.historico[serie.historico.length - 1].p.rotulo}
+                        stroke="var(--color-gray-300)"
+                        strokeDasharray="3 3"
+                        label={{ value: 'projeção', position: 'insideTopRight', fontSize: 10, fill: 'var(--color-gray-400)' }}
+                      />
+                    )}
+                    <Area type="monotone" dataKey="banda" stroke="none" fill={COR.laranja} fillOpacity={0.16} isAnimationActive={false} connectNulls activeDot={false} />
+                    <Line type="monotone" dataKey="real" stroke={COR.azul} strokeWidth={2} dot={PONTO(COR.azul)} activeDot={PONTO_ATIVO(COR.azul)} connectNulls isAnimationActive={false} />
+                    <Line type="monotone" dataKey="prev" stroke={COR.laranja} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={PONTO_ATIVO(COR.laranja)} connectNulls isAnimationActive={false} />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
             </div>
           )}
 

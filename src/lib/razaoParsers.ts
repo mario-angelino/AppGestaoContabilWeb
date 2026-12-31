@@ -7,17 +7,20 @@ import * as XLSX from 'xlsx'
  * - APOLLO: CSV/TXT ";" windows-1252 (Grupo MC). Sem contrapartida.
  * - NBS:    XLSX "Razão Por Conta" (MCDI). Contrapartida às vezes (reduzido).
  * - ECD:    SPED Contábil (I050/I200/I250/I155). Contrapartida sempre.
+ * - SIENGE: "Livro Razão" CSV ou XLSX (Grupo Ebisa), uma conta por arquivo (ou várias em
+ *           blocos "Conta:"). Contrapartida quando é única, com a conta completa.
  *
  * O arquivo pode ser o razão completo: só os lançamentos das contas aceitas pelo
  * filtro são guardados (o resto é descartado aqui, no navegador).
  */
 
-export type FonteRazao = 'APOLLO' | 'NBS' | 'ECD'
+export type FonteRazao = 'APOLLO' | 'NBS' | 'ECD' | 'SIENGE'
 
 export const ROTULO_FONTE: Record<FonteRazao, string> = {
   APOLLO: 'Razão Apollo (CSV)',
   NBS: 'Razão NBS (XLSX)',
   ECD: 'ECD — SPED Contábil (TXT)',
+  SIENGE: 'Razão Sienge (CSV/XLSX)',
 }
 
 export interface LancRazao {
@@ -46,8 +49,10 @@ export interface RazaoLido {
   contas: Map<string, string>
   /** ECD: débitos e créditos do mês por conta (I155), chave `AAAA-MM|conta` */
   movimentoEcd?: Map<string, MovMensal>
-  /** ECD: CNPJ e período do arquivo */
+  /** ECD e Sienge: CNPJ do arquivo */
   cnpj?: string
+  /** Sienge: período do relatório (AAAA-MM-DD); meses sem lançamento dentro dele também são importados */
+  periodo?: { ini: string; fim: string }
   /** linhas descartadas por estarem malformadas (amostra para o aviso) */
   linhasInvalidas: number
 }
@@ -129,23 +134,84 @@ function guardar(lista: LancRazao[], l: LancRazao) {
 
 // ── Detecção ───────────────────────────────────────────────────────────────
 
-export function detectarFonteRazao(nome: string, buf: ArrayBuffer): FonteRazao | null {
+const ehTituloSienge = (v: unknown) => /^livro raz[aã]o$/i.test(String(v ?? '').trim())
+
+/** Detecta pelo conteúdo. Para planilha, devolve também as linhas da primeira aba. */
+function detectar(nome: string, buf: ArrayBuffer): { fonte: FonteRazao | null; rows?: unknown[][] } {
   const ext = nome.toLowerCase().split('.').pop() ?? ''
-  if (ext === 'xlsx' || ext === 'xls') return 'NBS'
-  const inicio = new TextDecoder('windows-1252').decode(new Uint8Array(buf.slice(0, 2000)))
-  if (inicio.startsWith('|0000|LECD|')) return 'ECD'
-  if (/^C[oó]d\.Conta Contabil;Nome Conta Contabil;Data Lan/i.test(inicio.replace(/^\uFEFF/, ''))) return 'APOLLO'
-  return null
+  if (ext === 'xlsx' || ext === 'xls') {
+    const wb = XLSX.read(buf, { type: 'array' })
+    const ws = wb.Sheets[wb.SheetNames[0]]
+    if (!ws) throw new Error('Planilha vazia.')
+    const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null })
+    const sienge = rows.slice(0, 5).some((r) => ehTituloSienge(r[0]))
+    return { fonte: sienge ? 'SIENGE' : 'NBS', rows }
+  }
+  const inicio = new TextDecoder('windows-1252').decode(new Uint8Array(buf.slice(0, 2000))).replace(/^\uFEFF/, '')
+  if (inicio.startsWith('|0000|LECD|')) return { fonte: 'ECD' }
+  if (/^C[oó]d\.Conta Contabil;Nome Conta Contabil;Data Lan/i.test(inicio)) return { fonte: 'APOLLO' }
+  if (/^"?Livro Raz/i.test(inicio)) return { fonte: 'SIENGE' }
+  return { fonte: null }
 }
 
 export function lerRazao(buf: ArrayBuffer, nome: string, filtro: FiltroConta): RazaoLido {
-  const fonte = detectarFonteRazao(nome, buf)
+  const { fonte, rows } = detectar(nome, buf)
   if (!fonte) {
-    throw new Error('Formato de razão não reconhecido. Aceitos: razão Apollo (CSV/TXT), razão NBS (XLSX) e ECD (TXT do SPED).')
+    throw new Error(`${nome}: formato de razão não reconhecido. Aceitos: razão Apollo (CSV/TXT), razão NBS (XLSX), razão Sienge (CSV/XLSX) e ECD (TXT do SPED).`)
   }
   if (fonte === 'APOLLO') return lerApollo(buf, filtro)
-  if (fonte === 'NBS') return lerNbs(buf, filtro)
+  if (fonte === 'NBS') return lerNbs(rows!, filtro)
+  if (fonte === 'SIENGE') return lerSienge(rows ?? lerCsvAspas(decodificar(buf)), filtro)
   return lerEcd(buf, filtro)
+}
+
+export interface ArquivoRazao { nome: string; buf: ArrayBuffer }
+
+/**
+ * Vários arquivos da mesma fonte numa leitura só (o Sienge exporta uma conta por arquivo).
+ * Recusa fontes misturadas e a mesma conta no mesmo mês em dois arquivos (somaria em dobro).
+ */
+export function lerRazaoArquivos(arquivos: ArquivoRazao[], filtro: FiltroConta): RazaoLido {
+  if (!arquivos.length) throw new Error('Nenhum arquivo selecionado.')
+  if (arquivos.length === 1) return lerRazao(arquivos[0].buf, arquivos[0].nome, filtro)
+  const lidos = arquivos.map((a) => ({ nome: a.nome, r: lerRazao(a.buf, a.nome, filtro) }))
+  const fonte = lidos[0].r.fonte
+  const outra = lidos.find((l) => l.r.fonte !== fonte)
+  if (outra) throw new Error(`Os arquivos são de fontes diferentes (${ROTULO_FONTE[fonte]} e ${ROTULO_FONTE[outra.r.fonte]} em ${outra.nome}). Importe uma fonte por vez.`)
+  const cnpjs = new Set(lidos.map((l) => l.r.cnpj && soDigitos(l.r.cnpj)).filter(Boolean))
+  if (cnpjs.size > 1) throw new Error('Os arquivos são de CNPJs diferentes.')
+
+  const dono = new Map<string, string>() // conta|AAAA-MM → arquivo
+  const lancamentos: LancRazao[] = []
+  const contas = new Map<string, string>()
+  const movimentoEcd = new Map<string, MovMensal>()
+  let invalidas = 0
+  let ini: string | undefined, fim: string | undefined
+  for (const { nome, r } of lidos) {
+    const chaves = new Set(r.lancamentos.map((l) => `${l.conta}|${l.data.slice(0, 7)}`))
+    for (const k of chaves) {
+      const outro = dono.get(k)
+      if (outro) {
+        const [conta, mes] = k.split('|')
+        throw new Error(`A conta ${conta} tem lançamentos de ${mes.slice(5)}/${mes.slice(0, 4)} em dois arquivos (${outro} e ${nome}).`)
+      }
+      dono.set(k, nome)
+    }
+    for (const l of r.lancamentos) guardar(lancamentos, l)
+    for (const [c, d] of r.contas) if (!contas.has(c)) contas.set(c, d)
+    for (const [k, m] of r.movimentoEcd ?? []) movimentoEcd.set(k, m)
+    invalidas += r.linhasInvalidas
+    if (r.periodo) {
+      if (!ini || r.periodo.ini < ini) ini = r.periodo.ini
+      if (!fim || r.periodo.fim > fim) fim = r.periodo.fim
+    }
+  }
+  return {
+    fonte, lancamentos, contas, linhasInvalidas: invalidas,
+    movimentoEcd: movimentoEcd.size ? movimentoEcd : undefined,
+    cnpj: lidos.find((l) => l.r.cnpj)?.r.cnpj,
+    periodo: ini && fim ? { ini, fim } : undefined,
+  }
 }
 
 // ── Apollo (CSV ";") ───────────────────────────────────────────────────────
@@ -199,12 +265,7 @@ function lerApollo(buf: ArrayBuffer, filtro: FiltroConta): RazaoLido {
 // Cabeçalho: Data | Emp. | CC | Histórico | C/Partida | Lote | Lanç. | Débito | Crédito | Saldo | D/C
 // Bloco por conta: "Conta: " | "121410002-MAQUINAS E EQUIPAMENTOS" | "Código Reduzido: " | 352
 
-function lerNbs(buf: ArrayBuffer, filtro: FiltroConta): RazaoLido {
-  const wb = XLSX.read(buf, { type: 'array' })
-  const ws = wb.Sheets[wb.SheetNames[0]]
-  if (!ws) throw new Error('Planilha vazia.')
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, raw: true, defval: null })
-
+function lerNbs(rows: unknown[][], filtro: FiltroConta): RazaoLido {
   const norm = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
   const hIdx = rows.findIndex((r) => r.some((c) => norm(c) === 'data') && r.some((c) => norm(c) === 'historico'))
   if (hIdx < 0) throw new Error('Cabeçalho do razão NBS não encontrado (Data / Histórico / Débito / Crédito).')
@@ -270,6 +331,103 @@ function lerNbs(buf: ArrayBuffer, filtro: FiltroConta): RazaoLido {
   for (const { l, red } of pendentesCp) l.contrapartida = reduzidoParaConta.get(red) ?? null
 
   return { fonte: 'NBS', lancamentos: compactar(lancamentos), contas, linhasInvalidas: invalidas }
+}
+
+// ── Sienge ("Livro Razão", CSV ou XLSX) ───────────────────────────────────
+// "Empresa:" | "1 - EBISA ..." ; "CNPJ:" | "15.137.680/0001-67" ; "Período:" | "01/01/2025 à 31/12/2025"
+// "Conta:" | "1.2.80.10.001 - 5607 - MAQUINAS E EQUIPAMENTOS"
+// Data | Lote | Lanç | Título | Histórico | Contra partida | Débito | Crédito | Saldo | D/C
+// "Saldo Anterior" | valor | D/C   (sem data: ignorada)
+// Contra partida: "(2.1.10.10.001) FORNECEDOR OBRAS PROPRIAS", ou vazia quando há várias.
+
+/** CSV ";" com aspas (campo entre aspas pode ter ";", aspas dobradas e quebra de linha). */
+function lerCsvAspas(texto: string): unknown[][] {
+  const rows: unknown[][] = []
+  let row: string[] = []
+  let campo = ''
+  let aspas = false
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto[i]
+    if (aspas) {
+      if (ch === '"') {
+        if (texto[i + 1] === '"') { campo += '"'; i++ } else aspas = false
+      } else campo += ch
+    } else if (ch === '"') aspas = true
+    else if (ch === ';') { row.push(campo); campo = '' }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && texto[i + 1] === '\n') i++
+      row.push(campo); rows.push(row); row = []; campo = ''
+    } else campo += ch
+  }
+  if (campo || row.length) { row.push(campo); rows.push(row) }
+  return rows
+}
+
+function lerSienge(rows: unknown[][], filtro: FiltroConta): RazaoLido {
+  const norm = (v: unknown) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase()
+  const txt = (v: unknown) => String(v ?? '').trim()
+  const lancamentos: LancRazao[] = []
+  const contas = new Map<string, string>()
+  let cnpj: string | undefined
+  let periodo: { ini: string; fim: string } | undefined
+  let invalidas = 0
+  let contaAtual: string | null = null
+  let guardaAtual = false
+  let col: Record<'data' | 'lote' | 'lanc' | 'hist' | 'cp' | 'deb' | 'cred', number> | null = null
+
+  for (const r of rows) {
+    const c0 = norm(r[0])
+    if (!c0) continue
+    if (c0 === 'cnpj:') { cnpj = cnpj ?? (txt(r[1]) || undefined); continue }
+    if (c0 === 'periodo:') {
+      const m = /(\d{1,2}\/\d{1,2}\/\d{4})\D+(\d{1,2}\/\d{1,2}\/\d{4})/.exec(txt(r[1]))
+      const ini = m && dataDMA(m[1]), fim = m && dataDMA(m[2])
+      if (ini && fim && ini <= fim && !periodo) periodo = { ini, fim }
+      continue
+    }
+    if (c0 === 'conta:') {
+      // "1.2.80.10.001 - 5607 - DESCRICAO" (o reduzido pode faltar)
+      const m = /^([\d.]+)\s*-\s*(?:\d+\s*-\s*)?(.*)$/.exec(txt(r[1]))
+      contaAtual = m ? soDigitos(m[1]) || null : null
+      if (!contaAtual) { invalidas++; guardaAtual = false; continue }
+      contas.set(contaAtual, m![2].trim())
+      guardaAtual = filtro(contaAtual)
+      continue
+    }
+    if (c0 === 'data') {
+      const h = r.map(norm)
+      const k = (...nomes: string[]) => h.findIndex((x) => nomes.includes(x))
+      const c = { data: 0, lote: k('lote'), lanc: k('lanc', 'lanc.', 'lancamento'), hist: k('historico'),
+        cp: k('contra partida', 'contrapartida'), deb: k('debito'), cred: k('credito') }
+      if (c.hist < 0 || c.deb < 0 || c.cred < 0) throw new Error('Colunas do razão Sienge incompletas (Data / Histórico / Débito / Crédito).')
+      col = c
+      continue
+    }
+    if (!col || !contaAtual || !guardaAtual) continue
+    const vData = r[col.data]
+    let data: string | null = null
+    if (typeof vData === 'number') {
+      const d = XLSX.SSF.parse_date_code(vData)
+      data = d ? dataISO(d.y, d.m, d.d) : null
+    } else data = dataDMA(txt(vData))
+    if (!data) continue // Saldo Anterior, totais, cabeçalho de página
+    const debito = numFlex(r[col.deb])
+    const credito = numFlex(r[col.cred])
+    if (Number.isNaN(debito) || Number.isNaN(credito)) { invalidas++; continue }
+    if (debito === 0 && credito === 0) continue
+    const cp = col.cp >= 0 ? /^\(\s*([\d.]+)\s*\)/.exec(txt(r[col.cp])) : null
+    const lote = col.lote >= 0 ? txt(r[col.lote]) : ''
+    const lanc = col.lanc >= 0 ? txt(r[col.lanc]) : ''
+    guardar(lancamentos, {
+      data, conta: contaAtual,
+      historico: limitarHistorico(txt(r[col.hist])),
+      debito: arred(debito), credito: arred(credito),
+      contrapartida: cp ? soDigitos(cp[1]) || null : null,
+      loteOrigem: [lote, lanc].filter(Boolean).join('/').slice(0, 60) || null,
+    })
+  }
+  if (!contas.size) throw new Error('Nenhuma conta ("Conta:") encontrada no razão Sienge.')
+  return { fonte: 'SIENGE', lancamentos, contas, cnpj, periodo, linhasInvalidas: invalidas }
 }
 
 // ── ECD (SPED Contábil) ────────────────────────────────────────────────────

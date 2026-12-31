@@ -41,7 +41,10 @@ const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').t
 const RE_ESTORNO = /\bESTORN|\bCANCELAMENTO\b|\bCANCEL\./
 const RE_TRANSF = /\bTRANSF(?!ORM)/
 const RE_DEPREC = /DEPREC|DEPRC|EDPREC|AMORTIZ/
-const RE_BAIXA = /\bBAIXA|\bVENDA\b|\bVENDIDO|\bSINISTRO|\bALIENA|\bDOACAO|\bPERDA\b|\bVALOR RESIDUAL/
+const RE_BAIXA = /\bBAIXA|\bVENDA\b|\bVENDIDO|\bSINISTRO|\bALIENA|\bDOACAO|\bPERDAS?\b|\bVALOR RESIDUAL|IMPRESTAV|\bSUCATA/
+/** crédito no custo que desfaz a aquisição (nota substituída, devolução, abatimento) */
+const RE_DESFAZ_AQUISICAO = /SUBSTITUI|\bDEVOLU|ABATIMENT|\bESTORN|\bCANCEL/
+const RE_RATEIO = /\bRATEIO/
 const RE_ADICAO = /\bCOMPRA\b|\bNF\b|\bNFS?E?\b|NOTA FISCAL|\bDIFAL\b|FORNECEDOR|\bAQUISI|\bIMOBILIZA|\bCPRA\b/
 
 const valor = (l: LancClassificavel) => (l.debito > 0 ? l.debito : l.credito)
@@ -69,9 +72,15 @@ export function classificarImob(
     if (par) { l.tipo = 'ESTORNO'; par.tipo = 'ESTORNO' }
   }
 
-  // 2. Transferência pelo histórico
+  // 2. Transferência pelo histórico (só sem contrapartida ou contra outra conta do imobilizado:
+  //    "transf. p/ melhor apropriação" contra despesa não é transferência entre classes)
+  const cpImob = (l: LancClassificavel) => {
+    if (!l.contrapartida) return true
+    const p = papel(l.contrapartida)
+    return p === 'IMOB_CUSTO' || p === 'IMOB_DEPRECIACAO'
+  }
   for (const l of livres) {
-    if (!l.tipo && RE_TRANSF.test(H.get(l)!)) l.tipo = 'TRANSFERENCIA'
+    if (!l.tipo && RE_TRANSF.test(H.get(l)!) && cpImob(l)) l.tipo = 'TRANSFERENCIA'
   }
 
   // 3. Transferência por par: mesma natureza, mesma data e valor, contas diferentes, lados opostos,
@@ -96,13 +105,22 @@ export function classificarImob(
       l.tipo = (p === 'IMOB_CUSTO') === (l.natureza === 'CUSTO') ? 'TRANSFERENCIA' : 'BAIXA'
       continue
     }
+    if (p === 'OUTRO' && RE_RATEIO.test(H.get(l)!) && l.natureza === 'CUSTO') {
+      // imobilizado de consórcio (rateio contra a conta corrente do consórcio): a empresa lança
+      // a parte dela direto no custo, inclusive a depreciação. Débito = adição; crédito = baixa.
+      l.tipo = ehDebito(l) ? 'ADICAO' : 'BAIXA'
+      continue
+    }
     if (l.natureza === 'CUSTO') {
       if (ehDebito(l)) {
         if (p === 'RESULTADO') continue // débito no custo contra resultado: incomum, revisar
         l.tipo = 'ADICAO'
         if (p === 'FINANCIAMENTO') l.flSemCaixa = true
       } else if (p === 'RESULTADO') {
-        l.tipo = 'BAIXA'
+        // venda, perda, sinistro: baixa; reclassificação para despesa/custo: reduz as adições
+        l.tipo = RE_BAIXA.test(H.get(l)!) ? 'BAIXA' : 'ADICAO'
+      } else if (RE_DESFAZ_AQUISICAO.test(H.get(l)!)) {
+        l.tipo = 'ADICAO' // contra fornecedor etc.: nota substituída/devolvida, reduz as adições
       }
     } else if (!ehDebito(l) && p === 'RESULTADO') {
       l.tipo = 'DEPRECIACAO'

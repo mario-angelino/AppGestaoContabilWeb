@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Pencil, Trash2, X, Calculator } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { PAGINA, CabecalhoPagina, BOTAO_PRIMARIO, CARTAO_TABELA, Carregando } from '../../components/pagina'
 
 interface Subgrupo {
   id: number
@@ -426,11 +427,12 @@ export default function ClassBpDre(): JSX.Element {
   )
 
   return (
-    <div className="p-8">
+    <div className={PAGINA}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-gray-800">BP / DRE</h2>
-        <div className="flex items-center gap-2">
+      <CabecalhoPagina
+        titulo="BP / DRE"
+        subtitulo="Linhas do balanço e da DRE e como cada uma entra nos relatórios"
+        acoes={<>
           <button
             onClick={() => setShowCampos(v => !v)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors border ${showCampos ? 'bg-purple-50 border-purple-300 text-purple-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`}
@@ -440,21 +442,19 @@ export default function ClassBpDre(): JSX.Element {
           </button>
           <button
             onClick={openAdd}
-            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+            className={BOTAO_PRIMARIO}
           >
             <Plus size={15} />
             Novo
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Table */}
       {isLoading ? (
-        <div className="flex justify-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <Carregando />
       ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className={CARTAO_TABELA}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">
@@ -582,7 +582,7 @@ export default function ClassBpDre(): JSX.Element {
             </button>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+          <div className={CARTAO_TABELA}>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-100 bg-gray-50">

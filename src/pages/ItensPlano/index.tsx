@@ -8,6 +8,7 @@ import { useGrupoId } from '../../contexts/GrupoContext'
 import { useActivePlan } from '../../contexts/ActivePlanContext'
 import ImportExcel from './ImportExcel'
 import ClassGrid from './ClassGrid'
+import { PAGINA_FIXA, TOPO_FIXO, TITULO, CARTAO_FILTROS } from '../../components/pagina'
 import { downloadFile } from '../../lib/fileUtils'
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -406,10 +407,10 @@ export default function ItensPlano(): JSX.Element {
   const filtersActive = debouncedSearch || onlyPending || onlyActive
 
   return (
-    <div className="flex flex-col h-full">
+    <div className={PAGINA_FIXA}>
 
       {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex-shrink-0 px-6 py-4 bg-white border-b border-gray-100">
+      <div className={TOPO_FIXO}>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <button
@@ -419,7 +420,7 @@ export default function ItensPlano(): JSX.Element {
               <ArrowLeft size={11} />
               Planos de Contas
             </button>
-            <h2 className="text-lg font-bold text-gray-800 truncate">
+            <h2 className={`${TITULO} truncate`}>
               {activePlan?.nome ?? `Plano #${id}`}
             </h2>
           </div>
@@ -442,15 +443,14 @@ export default function ItensPlano(): JSX.Element {
           </div>
         </div>
 
+        <div className={CARTAO_FILTROS}>
         {/* Progress bar */}
         {stats && stats.total > 0 && (
-          <div className="mt-3">
-            <ProgressBar value={stats.classified} max={stats.total} />
-          </div>
+          <ProgressBar value={stats.classified} max={stats.total} />
         )}
 
         {/* Filters */}
-        <div className="flex items-center gap-4 mt-3 flex-wrap">
+        <div className="flex items-center gap-4 flex-wrap">
           <input
             type="text"
             value={search}
@@ -482,10 +482,12 @@ export default function ItensPlano(): JSX.Element {
             </span>
           )}
         </div>
+        </div>
       </div>
 
-      {/* ── Grid ───────────────────────────────────────────────────────── */}
-      <div className="flex-1 overflow-hidden bg-white">
+      {/* ── Grid + paginação, num cartão ─────────────────────────────────── */}
+      <div className="flex-1 min-h-0 mx-8 mb-8 flex flex-col bg-white rounded-xl shadow-sm overflow-hidden">
+      <div className="flex-1 overflow-hidden">
         {loadingItems ? (
           <div className="flex items-center justify-center h-full">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
@@ -530,6 +532,7 @@ export default function ItensPlano(): JSX.Element {
           onPageSize={(s) => { setPageSize(s); setPage(1) }}
         />
       )}
+      </div>
 
       <ImportExcel open={importOpen} onClose={handleImportClose} />
     </div>

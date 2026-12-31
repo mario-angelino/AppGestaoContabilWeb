@@ -35,8 +35,8 @@ export default function TrocarSenha(): JSX.Element {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center">
-      <div className="bg-white rounded-2xl shadow-lg p-10 w-full max-w-sm">
+    <div className="min-h-screen bg-fundo flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl border border-gray-100 p-10 w-full max-w-sm shadow-xl">
         <div className="mb-6 text-center">
           <h1 className="text-xl font-bold text-gray-900">{APP_NAME}</h1>
           <p className="text-sm text-gray-500 mt-2">

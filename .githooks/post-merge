@@ -1,0 +1,3 @@
+#!/bin/sh
+# Depois de `git pull` / `git merge`.
+exec sh "$(git rev-parse --show-toplevel)/.githooks/sincronizar.sh" ORIG_HEAD HEAD

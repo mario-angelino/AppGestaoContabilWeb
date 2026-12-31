@@ -1,0 +1,14 @@
+#!/bin/sh
+# Proteção da main no computador de cada um (o GitHub só protege branch privada no plano
+# Pro). Mudança chega à main por pull request, com a CI verde — nunca por push direto.
+while read -r _ref_local _sha_local ref_remoto _sha_remoto; do
+  if [ "$ref_remoto" = "refs/heads/main" ]; then
+    echo ""
+    echo "[gestao-contabil] Push direto na main está bloqueado."
+    echo "  Crie uma branch, suba nela e abra um pull request. A CI testa e, se passar,"
+    echo "  o merge leva a mudança para a main. Com o Claude Code, é só pedir:"
+    echo "  \"sobe as minhas mudanças\"."
+    exit 1
+  fi
+done
+exit 0

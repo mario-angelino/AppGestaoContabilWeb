@@ -29,6 +29,7 @@ import NotaInvestEditor from './NotaInvestEditor'
 import NotaPlEditor from './NotaPlEditor'
 import { useDFsContext } from './DFsContext'
 import { useGrupoId } from '../../contexts/GrupoContext'
+import { CARTAO } from '../../components/pagina'
 import { usePerfil } from '../../lib/usePerfil'
 
 interface Resultado {
@@ -313,7 +314,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         <div className="flex justify-end">
           <button
             onClick={() => setImprimindo(true)}
-            className="flex items-center gap-2 border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"
+            className="flex items-center gap-2 bg-white border border-gray-200 shadow-sm text-gray-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"
           >
             <Printer size={16} />
             Imprimir
@@ -322,13 +323,17 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
       )}
 
       {/* Listagem das notas existentes */}
-      <div className="border border-gray-200 rounded-2xl divide-y divide-gray-100">
+      {/* cada nota num cartão (mesmo cartão do filtro do topo), pouco espaço entre eles */}
+      <div className="space-y-1.5">
         {notas.map(nota => (
-          <div key={nota.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <span className="text-xs font-mono text-gray-400 w-10 shrink-0">
+          <div
+            key={nota.id}
+            className={`${CARTAO} flex flex-wrap items-center gap-3 px-4 py-2.5 transition-shadow hover:shadow-md`}
+          >
+            <span className="shrink-0 min-w-[3rem] text-center text-xs font-semibold tabular-nums text-blue-700 bg-blue-50 rounded-md px-2 py-1">
               {nota.numero_nota != null ? `Nº ${nota.numero_nota}` : '—'}
             </span>
-            <span className="flex-1 text-sm text-gray-900">
+            <span className="flex-1 min-w-0 text-sm font-medium text-gray-800">
               {nota.tipo === 'quadro' ? (nota.class_bp_dre?.desc_bp_dre ?? nota.titulo ?? `Nota #${nota.id}`) : (nota.titulo ?? `Nota #${nota.id}`)}
             </span>
             {isInterno && (
@@ -355,7 +360,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         ))}
 
         {notas.length === 0 && (
-          <p className="text-sm text-gray-400 text-center py-8">
+          <p className={`${CARTAO} text-sm text-gray-400 text-center py-8`}>
             Nenhuma nota explicativa cadastrada para {params.empresa.abreviacao} em {MESES[mes - 1]}/{ano}.
           </p>
         )}
@@ -366,7 +371,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
       <div className="flex flex-wrap gap-3">
         {bpDresDisponiveis.length > 0 && (
           mostrarCriarQuadro ? (
-            <div className="border border-dashed border-gray-300 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
+            <div className="border border-dashed border-gray-300 bg-white/60 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
               <select
                 value={novaCapaId}
                 onChange={e => setNovaCapaId(e.target.value === '' ? '' : Number(e.target.value))}
@@ -395,7 +400,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           ) : (
             <button
               onClick={() => setMostrarCriarQuadro(true)}
-              className="flex items-center gap-2 border border-dashed border-gray-300 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-50 hover:border-gray-400 transition-colors"
+              className="flex items-center gap-2 border border-dashed border-gray-300 bg-white/60 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-white hover:border-gray-400 transition-colors"
             >
               <Plus size={16} />
               Nota com quadro
@@ -404,7 +409,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         )}
 
         {mostrarCriarTexto ? (
-          <div className="border border-dashed border-gray-300 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
+          <div className="border border-dashed border-gray-300 bg-white/60 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
             <input
               type="text"
               value={tituloTexto}
@@ -430,7 +435,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         ) : (
           <button
             onClick={() => setMostrarCriarTexto(true)}
-            className="flex items-center gap-2 border border-dashed border-gray-300 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-50 hover:border-gray-400 transition-colors"
+            className="flex items-center gap-2 border border-dashed border-gray-300 bg-white/60 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-white hover:border-gray-400 transition-colors"
           >
             <Plus size={16} />
             Nota de texto
@@ -438,7 +443,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         )}
 
         {mostrarCriarQuadroLivre ? (
-          <div className="border border-dashed border-gray-300 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
+          <div className="border border-dashed border-gray-300 bg-white/60 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
             <input
               type="text"
               value={tituloQuadroLivre}
@@ -464,7 +469,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
         ) : (
           <button
             onClick={() => setMostrarCriarQuadroLivre(true)}
-            className="flex items-center gap-2 border border-dashed border-gray-300 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-50 hover:border-gray-400 transition-colors"
+            className="flex items-center gap-2 border border-dashed border-gray-300 bg-white/60 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-white hover:border-gray-400 transition-colors"
           >
             <Plus size={16} />
             Nota com quadro livre
@@ -473,7 +478,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
 
         {tiposEspeciaisDisponiveis.length > 0 && (
           mostrarCriarEspecial ? (
-            <div className="border border-dashed border-gray-300 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
+            <div className="border border-dashed border-gray-300 bg-white/60 rounded-xl p-4 flex items-center gap-3 flex-1 min-w-[280px]">
               <select
                 value={tipoEspecial}
                 onChange={e => setTipoEspecial(e.target.value as TipoNotaEspecial | '')}
@@ -502,7 +507,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           ) : (
             <button
               onClick={() => setMostrarCriarEspecial(true)}
-              className="flex items-center gap-2 border border-dashed border-gray-300 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-gray-50 hover:border-gray-400 transition-colors"
+              className="flex items-center gap-2 border border-dashed border-gray-300 bg-white/60 text-gray-600 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-white hover:border-gray-400 transition-colors"
             >
               <Plus size={16} />
               Nota especial

@@ -5,6 +5,7 @@ import { Plus, FolderOpen, Pencil, Trash2, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useActivePlan, type PlanoContas } from '../../contexts/ActivePlanContext'
 import { useGrupoId } from '../../contexts/GrupoContext'
+import { PAGINA, CabecalhoPagina, BOTAO_PRIMARIO, CARTAO_TABELA, AvisoVazio, Carregando } from '../../components/pagina'
 
 interface FormState {
   nome: string
@@ -130,33 +131,29 @@ export default function PlanoContas(): JSX.Element {
   const saving = insertMutation.isPending || updateMutation.isPending
 
   return (
-    <div className="p-8">
+    <div className={PAGINA}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-xl font-bold text-gray-800">Planos de Contas</h2>
-          <p className="text-sm text-gray-500 mt-0.5">{planos.length} plano{planos.length !== 1 ? 's' : ''} cadastrado{planos.length !== 1 ? 's' : ''}</p>
-        </div>
-        <button
+      <CabecalhoPagina
+        titulo="Planos de Contas"
+        subtitulo={<>{planos.length} plano{planos.length !== 1 ? 's' : ''} cadastrado{planos.length !== 1 ? 's' : ''}</>}
+        acoes={<>
+          <button
           onClick={openAdd}
-          className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+          className={BOTAO_PRIMARIO}
         >
           <Plus size={16} />
           Novo Plano
         </button>
-      </div>
+        </>}
+      />
 
       {/* Table */}
       {isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <Carregando />
       ) : planos.length === 0 ? (
-        <div className="text-center py-20 text-gray-400 text-sm">
-          Nenhum plano cadastrado. Clique em "Novo Plano" para começar.
-        </div>
+        <AvisoVazio>Nenhum plano cadastrado. Clique em "Novo Plano" para começar.</AvisoVazio>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className={CARTAO_TABELA}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">

@@ -8,13 +8,14 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, Loader2, Search, Banknote, Wand2, X } from 'lucide-react'
+import { Check, Loader2, Search, Wand2, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useGrupoId } from '../../contexts/GrupoContext'
 import { isAtivoSg, type SubgrupoVal } from '../../lib/dfUtils'
 import { fetchItensDFC, fetchPapeisDFC, type PapelDFC } from '../../lib/dfc'
 import { montarConjuntosBpDre, useBpDreLinks } from '../Dashboard/useDashboard'
 import { normalizar } from '../ContasIndicadores/sugestao'
+import { PAGINA_FIXA, TOPO_FIXO, CORPO_FIXO, CARTAO_FILTROS, CabecalhoPagina, CampoFiltro, SELECT_FILTRO, classePilula } from '../../components/pagina'
 import { sugerirPapelDFC } from './sugestao'
 
 interface Plano { id: number; nome: string }
@@ -184,33 +185,27 @@ export default function ContasDFC(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex-shrink-0 border-b border-gray-200 bg-white px-8 pt-5 pb-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Banknote size={22} className="text-blue-600" />
-            <div>
-              <h1 className="text-lg font-semibold text-gray-900">Contas na DFC</h1>
-              <p className="text-sm text-gray-500 mt-0.5">
-                Exceções ao papel do item de BP/DRE: a conta que entra numa atividade diferente da do seu item
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-gray-500 font-medium">Plano de contas</span>
+    <div className={PAGINA_FIXA}>
+      <div className={TOPO_FIXO}>
+        <CabecalhoPagina
+          titulo="Contas na DFC"
+          subtitulo="Exceções ao papel do item de BP/DRE: a conta que entra numa atividade diferente da do seu item"
+        />
+        <div className={CARTAO_FILTROS}>
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <CampoFiltro rotulo="Plano de contas">
             <select
               value={plano?.id ?? ''}
               onChange={e => trocarPlano(e.target.value)}
               disabled={planos.length === 0}
-              className="text-sm border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className={SELECT_FILTRO}
             >
               {planos.length === 0 && <option value="">—</option>}
               {planos.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
             </select>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
+          </CampoFiltro>
+          <CampoFiltro rotulo="Mostrar">
           {([
             ['sugestoes', 'Sugestões a revisar'],
             ['excecoes', 'Exceções marcadas'],
@@ -219,18 +214,19 @@ export default function ContasDFC(): JSX.Element {
             <button
               key={f}
               onClick={() => { setFiltro(f); setConfirmarLote(false) }}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-colors ${filtro === f ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}
+              className={classePilula(filtro === f)}
             >
               {nome} ({contagem[f]})
             </button>
           ))}
+          </CampoFiltro>
           <div className="relative ml-auto">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
             <input
               value={busca}
               onChange={e => setBusca(e.target.value.slice(0, 100))}
               placeholder="Buscar conta, descrição ou item"
-              className="text-sm border border-gray-300 rounded-lg pl-8 pr-2 py-1 w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="text-sm bg-white border border-gray-300 rounded-lg pl-8 pr-2 py-1.5 w-64 focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
         </div>
@@ -262,9 +258,10 @@ export default function ContasDFC(): JSX.Element {
         )}
         {erro && <p className="text-xs text-red-700">{erro}</p>}
         {aviso && <p className="text-xs text-emerald-700">{aviso}</p>}
+        </div>
       </div>
 
-      <div className="flex-1 overflow-auto bg-gray-50 px-8 py-4">
+      <div className={`${CORPO_FIXO}`}>
         {planos.length === 0 ? (
           <p className="text-sm text-gray-500">Nenhum plano de contas neste grupo.</p>
         ) : loadingContas || links.isLoading ? (

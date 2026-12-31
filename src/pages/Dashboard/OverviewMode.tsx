@@ -1,8 +1,12 @@
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer,
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   AreaChart, Area, LineChart, Line, ReferenceLine, CartesianGrid
 } from 'recharts'
-import { TrendingUp, TrendingDown, Building2, BarChart2, CheckCircle, Circle } from 'lucide-react'
+import {
+  COR, EIXO_X, EIXO_Y, GRADE, MARGEM, SEPARADOR, PONTO, PONTO_ATIVO, CURSOR_BARRA, CURSOR_LINHA,
+  CartaoGrafico, TooltipCartao, type ItemLegenda,
+} from '../../components/graficos'
+import { TrendingUp, TrendingDown, Building2, Landmark, PiggyBank, CheckCircle, Circle } from 'lucide-react'
 import type { MonthData, ImportStatus, Empresa } from './useDashboard'
 import { MES_ABREV } from './useDashboard'
 
@@ -33,19 +37,29 @@ function fmtCompact(v: number): string {
 function KpiCard({ label, value, icon, positive }: { label: string; value: number; icon: React.ReactNode; positive?: boolean }) {
   const isNeg = value < 0
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col gap-1">
-      <div className="flex items-center justify-between text-gray-500 text-xs font-medium uppercase tracking-wide">
-        <span>{label}</span>
-        <span className="text-gray-400">{icon}</span>
+    <div className="bg-white rounded-2xl shadow-sm p-5 flex items-start gap-4">
+      <div className="h-10 w-10 shrink-0 grid place-items-center rounded-xl bg-blue-50 text-blue-600 shadow-[inset_0_0_0_1px_var(--color-blue-100)]">
+        {icon}
       </div>
-      <p className={`text-xl font-semibold tabular-nums ${isNeg ? 'text-red-600' : positive === false ? 'text-red-600' : 'text-gray-900'}`}>
-        {fmtBRL(value)}
-      </p>
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium uppercase tracking-wider text-gray-400">{label}</p>
+        <p className={`mt-1 text-xl font-semibold tabular-nums truncate ${isNeg || positive === false ? 'text-red-600' : 'text-gray-900'}`}>
+          {fmtBRL(value)}
+        </p>
+      </div>
     </div>
   )
 }
 
-const TOOLTIP_FORMATTER = (value: unknown, name: unknown) => [fmtBRL(value as number), name as string]
+const SERIES_BP: (ItemLegenda & { chave: string })[] = [
+  { chave: 'AC', nome: 'Ativo circulante', cor: COR.laranja },
+  { chave: 'ANC', nome: 'Ativo não circulante', cor: COR.agua },
+  { chave: 'PC', nome: 'Passivo circulante', cor: COR.azul },
+  { chave: 'PNC', nome: 'Passivo não circulante', cor: COR.amarelo },
+  { chave: 'PL', nome: 'Patrimônio líquido', cor: COR.violeta },
+  { chave: 'RESULTADO', nome: 'Resultado', cor: COR.verde },
+]
+const NOME_BP = Object.fromEntries(SERIES_BP.map(s => [s.chave, s.nome]))
 
 interface OverviewProps {
   data: OverviewData
@@ -67,92 +81,118 @@ export default function OverviewMode({ data, selectedEmpresas, perEmpresaImportS
     <div className="flex flex-col gap-5">
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Total do Ativo" value={totalAtivo} icon={<Building2 size={16} />} />
-        <KpiCard label="Total do Passivo" value={totalPassivo} icon={<Building2 size={16} />} positive={false} />
-        <KpiCard label="Patrimônio Líquido" value={pl + resultado} icon={<BarChart2 size={16} />} />
+        <KpiCard label="Total do Ativo" value={totalAtivo} icon={<Building2 size={18} />} />
+        <KpiCard label="Total do Passivo" value={totalPassivo} icon={<Landmark size={18} />} positive={false} />
+        <KpiCard label="Patrimônio Líquido" value={pl + resultado} icon={<PiggyBank size={18} />} />
         <KpiCard
           label="Resultado do Período"
           value={resultado}
-          icon={resultado >= 0 ? <TrendingUp size={16} /> : <TrendingDown size={16} />}
+          icon={resultado >= 0 ? <TrendingUp size={18} /> : <TrendingDown size={18} />}
         />
       </div>
 
       {/* Charts row 1 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Estrutura do Balanço */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-700 mb-3">Estrutura do Balanço Patrimonial</h3>
+        {/* Estrutura do Balanço: barra do ativo ao lado da barra do passivo + PL */}
+        <CartaoGrafico titulo="Estrutura do Balanço Patrimonial" legenda={SERIES_BP}>
           <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={monthData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="mesAbrev" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={fmtCompact} tick={{ fontSize: 11 }} width={64} />
-              <Tooltip formatter={TOOLTIP_FORMATTER} />
-              <Legend iconSize={10} wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="AC" name="Ativo Circ." stackId="ativo" fill="#2563eb" />
-              <Bar dataKey="ANC" name="Ativo N. Circ." stackId="ativo" fill="#93c5fd" radius={[3, 3, 0, 0]} />
-              <Bar dataKey="PC" name="Pass. Circ." stackId="passivo" fill="#dc2626" />
-              <Bar dataKey="PNC" name="Pass. N. Circ." stackId="passivo" fill="#fca5a5" />
-              <Bar dataKey="PL" name="Patr. Líquido" stackId="passivo" fill="#16a34a" />
-              <Bar dataKey="RESULTADO" name="Resultado" stackId="passivo" fill="#86efac" radius={[3, 3, 0, 0]} />
+            <BarChart data={monthData} margin={MARGEM} barGap={4} barCategoryGap="22%">
+              <CartesianGrid {...GRADE} />
+              <XAxis dataKey="mesAbrev" {...EIXO_X} />
+              <YAxis tickFormatter={fmtCompact} {...EIXO_Y} width={56} />
+              <Tooltip
+                cursor={CURSOR_BARRA}
+                content={<TooltipCartao formatar={(v, k) => [NOME_BP[k] ?? k, fmtBRL(v)]} />}
+              />
+              {SERIES_BP.map(s => (
+                <Bar
+                  key={s.chave}
+                  dataKey={s.chave}
+                  name={s.nome}
+                  stackId={s.chave === 'AC' || s.chave === 'ANC' ? 'ativo' : 'passivo'}
+                  fill={s.cor}
+                  maxBarSize={16}
+                  radius={s.chave === 'ANC' || s.chave === 'RESULTADO' ? [5, 5, 0, 0] : 0}
+                  {...SEPARADOR}
+                />
+              ))}
             </BarChart>
           </ResponsiveContainer>
-        </div>
+        </CartaoGrafico>
 
         {/* Evolução do Resultado */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-700 mb-3">Evolução do Resultado (DRE)</h3>
+        <CartaoGrafico titulo="Evolução do Resultado (DRE)" subtitulo="Resultado acumulado no ano, mês a mês">
           <ResponsiveContainer width="100%" height={260}>
-            <AreaChart data={monthData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+            <AreaChart data={monthData} margin={MARGEM}>
               <defs>
                 <linearGradient id="gradRes" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#22c55e" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
+                  <stop offset="0%" stopColor={COR.verde} stopOpacity={0.28} />
+                  <stop offset="100%" stopColor={COR.verde} stopOpacity={0} />
                 </linearGradient>
               </defs>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="mesAbrev" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={fmtCompact} tick={{ fontSize: 11 }} width={64} />
-              <Tooltip formatter={(v: unknown) => [fmtBRL(v as number), 'Resultado']} />
-              <ReferenceLine y={0} stroke="#94a3b8" strokeDasharray="4 2" />
-              <Area dataKey="RESULTADO" name="Resultado" stroke="#16a34a" fill="url(#gradRes)" strokeWidth={2} dot={{ r: 3 }} />
+              <CartesianGrid {...GRADE} />
+              <XAxis dataKey="mesAbrev" {...EIXO_X} />
+              <YAxis tickFormatter={fmtCompact} {...EIXO_Y} width={56} />
+              <Tooltip cursor={CURSOR_LINHA} content={<TooltipCartao formatar={v => ['Resultado', fmtBRL(v)]} />} />
+              <ReferenceLine y={0} stroke="var(--color-gray-300)" />
+              <Area
+                type="monotone"
+                dataKey="RESULTADO"
+                name="Resultado"
+                stroke={COR.verde}
+                fill="url(#gradRes)"
+                strokeWidth={2}
+                dot={PONTO(COR.verde)}
+                activeDot={PONTO_ATIVO(COR.verde)}
+              />
             </AreaChart>
           </ResponsiveContainer>
-        </div>
+        </CartaoGrafico>
       </div>
 
       {/* Charts row 2 */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {/* Liquidez Corrente */}
-        <div className="bg-white rounded-xl border border-gray-200 p-4">
-          <h3 className="text-sm font-semibold text-gray-700 mb-1">Liquidez Corrente (AC / PC)</h3>
-          <p className="text-xs text-gray-400 mb-3">Índice &gt; 1 indica folga de caixa no curto prazo</p>
+        <CartaoGrafico titulo="Liquidez Corrente (AC / PC)" subtitulo="Acima de 1,00 indica folga no curto prazo">
           <ResponsiveContainer width="100%" height={220}>
-            <LineChart data={liquidezData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="mesAbrev" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} width={40} />
+            <LineChart data={liquidezData} margin={MARGEM}>
+              <CartesianGrid {...GRADE} />
+              <XAxis dataKey="mesAbrev" {...EIXO_X} />
+              <YAxis {...EIXO_Y} width={40} tickFormatter={(v: number) => v.toFixed(1).replace('.', ',')} />
               <Tooltip
-                formatter={(v: unknown, name: unknown) =>
-                  name === 'liquidez' ? [(v as number).toFixed(2), 'Liquidez Corrente'] : [fmtBRL(v as number), name as string]
-                }
+                cursor={CURSOR_LINHA}
+                content={<TooltipCartao formatar={(v, k) => k === 'liquidez' ? ['Liquidez corrente', v.toFixed(2).replace('.', ',')] : null} />}
               />
-              <ReferenceLine y={1} stroke="#f59e0b" strokeDasharray="4 2" label={{ value: '1,00', position: 'insideRight', fontSize: 10, fill: '#f59e0b' }} />
-              <Line dataKey="liquidez" name="liquidez" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
+              <ReferenceLine
+                y={1}
+                stroke="var(--color-gray-300)"
+                strokeDasharray="4 4"
+                label={{ value: '1,00', position: 'insideTopRight', fontSize: 10, fill: 'var(--color-gray-400)' }}
+              />
+              <Line
+                type="monotone"
+                dataKey="liquidez"
+                name="liquidez"
+                stroke={COR.laranja}
+                strokeWidth={2}
+                dot={PONTO(COR.laranja)}
+                activeDot={PONTO_ATIVO(COR.laranja)}
+                connectNulls={false}
+              />
             </LineChart>
           </ResponsiveContainer>
-        </div>
+        </CartaoGrafico>
 
         {selectedEmpresas.length === 1 ? (
           /* Status de Importação — empresa única: grade de 12 meses */
-          <div className="bg-white rounded-xl border border-gray-200 p-4">
-            <h3 className="text-sm font-semibold text-gray-700 mb-3">Status de Importação</h3>
+          <div className="bg-white rounded-2xl shadow-sm p-5">
+            <h3 className="text-sm font-semibold text-gray-800 mb-4">Status de Importação</h3>
             <div className="grid grid-cols-4 gap-2">
               {importStatus.map(s => (
                 <div
                   key={s.mes}
-                  className={`rounded-lg p-2 text-center border ${
-                    s.imported ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'
+                  className={`rounded-xl p-2 text-center border ${
+                    s.imported ? 'bg-green-50 border-green-100' : 'bg-gray-50 border-gray-100'
                   }`}
                 >
                   <div className="flex items-center justify-center mb-1">
@@ -175,8 +215,8 @@ export default function OverviewMode({ data, selectedEmpresas, perEmpresaImportS
           </div>
         ) : (
           /* Cobertura de Importação — múltiplas empresas: matriz mês × empresa */
-          <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-col">
-            <h3 className="text-sm font-semibold text-gray-700 mb-3">Cobertura de Importação</h3>
+          <div className="bg-white rounded-2xl shadow-sm p-5 flex flex-col">
+            <h3 className="text-sm font-semibold text-gray-800 mb-4">Cobertura de Importação</h3>
             <div className="overflow-x-auto flex-1">
               <table className="w-full text-xs">
                 <thead>

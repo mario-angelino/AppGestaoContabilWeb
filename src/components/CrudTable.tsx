@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Plus, Pencil, Trash2, X } from 'lucide-react'
+import { PAGINA, CabecalhoPagina, BOTAO_PRIMARIO, CARTAO_TABELA, AvisoVazio, Carregando } from './pagina'
 
 export interface FieldDef {
   name: string
@@ -18,6 +19,8 @@ export interface ColDef<T> {
 
 interface Props<T extends { id: number }> {
   title: string
+  /** texto abaixo do título (padrão: quantidade de registros) */
+  subtitulo?: string
   columns: ColDef<T>[]
   data: T[]
   loading: boolean
@@ -67,6 +70,7 @@ function cleanValues(
 
 export default function CrudTable<T extends { id: number }>({
   title,
+  subtitulo,
   columns,
   data,
   loading,
@@ -138,31 +142,30 @@ export default function CrudTable<T extends { id: number }>({
     setValues((v) => ({ ...v, [name]: value }))
 
   return (
-    <div className="p-8">
+    <div className={PAGINA}>
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-gray-800">{title}</h2>
-        <div className="flex items-center gap-2">
+      <CabecalhoPagina
+        titulo={title}
+        subtitulo={subtitulo ?? `${data.length} registro${data.length !== 1 ? 's' : ''}`}
+        acoes={<>
           {extraHeaderAction}
           <button
             onClick={openAdd}
-            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+            className={BOTAO_PRIMARIO}
           >
             <Plus size={16} />
             Novo
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Table */}
       {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <Carregando />
       ) : data.length === 0 ? (
-        <div className="text-center py-20 text-gray-400 text-sm">Nenhum registro cadastrado.</div>
+        <AvisoVazio>Nenhum registro cadastrado.</AvisoVazio>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className={CARTAO_TABELA}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">

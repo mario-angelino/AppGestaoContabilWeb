@@ -5,6 +5,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useGrupo } from '../../contexts/GrupoContext'
 import { usePerfil, ehPerfilInterno, PERFIL_LABEL, type Perfil } from '../../lib/usePerfil'
 import { adminUsuarios, gerarSenhaProvisoria, SENHA_MIN, type UsuarioAdmin } from '../../lib/adminUsuarios'
+import { PAGINA, CabecalhoPagina, CartaoFiltros, CampoFiltro, SELECT_FILTRO, BOTAO_PRIMARIO, CARTAO_TABELA, AvisoVazio, Carregando } from '../../components/pagina'
 
 const QUERY_KEY = ['admin-usuarios']
 const inputCls =
@@ -213,46 +214,47 @@ export default function Usuarios(): JSX.Element {
   )
 
   return (
-    <div className="p-8">
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h2 className="text-xl font-bold text-gray-800">Usuários</h2>
-          <p className="text-sm text-gray-500 mt-1">
-            Super usuário cadastra internos e clientes; usuário interno cadastra clientes. Cliente só
-            consulta, nos grupos marcados.
-          </p>
-        </div>
-        <button
+    <div className={PAGINA}>
+      <CabecalhoPagina
+        titulo="Usuários"
+        subtitulo="Super usuário cadastra internos e clientes; usuário interno cadastra clientes. Cliente só consulta, nos grupos marcados."
+        acoes={<>
+          <button
           onClick={abrirCriar}
-          className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700 transition-colors"
+          className={BOTAO_PRIMARIO}
         >
           <Plus size={16} />
           Novo
         </button>
-      </div>
+        </>}
+      />
 
-      <div className="flex flex-wrap items-center gap-3 mb-4">
-        <input
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          placeholder="Buscar por nome ou e-mail"
-          aria-label="Buscar por nome ou e-mail"
-          className={`${inputCls} max-w-xs`}
-        />
-        <select
-          value={filtroPerfil}
-          onChange={(e) => setFiltroPerfil(e.target.value as '' | Perfil)}
-          aria-label="Filtrar por perfil"
-          className={`${inputCls} max-w-[10rem]`}
-        >
-          <option value="">Todos os perfis</option>
-          {(Object.keys(PERFIL_LABEL) as Perfil[]).map((p) => (
-            <option key={p} value={p}>
-              {PERFIL_LABEL[p]}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
+      <CartaoFiltros>
+        <CampoFiltro rotulo="Buscar">
+          <input
+            value={busca}
+            onChange={(e) => setBusca(e.target.value)}
+            placeholder="Nome ou e-mail"
+            aria-label="Buscar por nome ou e-mail"
+            className={`${SELECT_FILTRO} w-64`}
+          />
+        </CampoFiltro>
+        <CampoFiltro rotulo="Perfil">
+          <select
+            value={filtroPerfil}
+            onChange={(e) => setFiltroPerfil(e.target.value as '' | Perfil)}
+            aria-label="Filtrar por perfil"
+            className={SELECT_FILTRO}
+          >
+            <option value="">Todos</option>
+            {(Object.keys(PERFIL_LABEL) as Perfil[]).map((p) => (
+              <option key={p} value={p}>
+                {PERFIL_LABEL[p]}
+              </option>
+            ))}
+          </select>
+        </CampoFiltro>
+        <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={soGrupoAtivo}
@@ -261,18 +263,16 @@ export default function Usuarios(): JSX.Element {
           />
           Só do grupo {grupoAtivo?.nome}
         </label>
-      </div>
+      </CartaoFiltros>
 
       {error ? (
         <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{(error as Error).message}</p>
       ) : isLoading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" />
-        </div>
+        <Carregando />
       ) : filtrados.length === 0 ? (
-        <div className="text-center py-20 text-gray-400 text-sm">Nenhum usuário encontrado.</div>
+        <AvisoVazio>Nenhum usuário encontrado.</AvisoVazio>
       ) : (
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className={CARTAO_TABELA}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50">

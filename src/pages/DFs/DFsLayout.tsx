@@ -1,5 +1,6 @@
 import { Outlet, NavLink } from 'react-router-dom'
-import { FileBarChart, Search, TrendingUp, StickyNote } from 'lucide-react'
+import { Search, TrendingUp, StickyNote } from 'lucide-react'
+import { TOPO_FIXO, TITULO, SUBTITULO, CARTAO_FILTROS, ABAS, classeAba } from '../../components/pagina'
 import { DFsProvider, useDFsContext } from './DFsContext'
 import NotaFiltro from './NotaFiltro'
 
@@ -7,24 +8,19 @@ function DFsHeader() {
   const { setParams, params, buscando, handleBuscar } = useDFsContext()
 
   return (
-    <div className="border-b border-gray-200">
+    <div className={TOPO_FIXO}>
       {/* Título */}
-      <div className="px-8 py-6 border-b border-gray-200">
-        <div className="flex items-center gap-3">
-          <FileBarChart size={22} className="text-blue-600" />
-          <div>
-            <h1 className="text-lg font-semibold text-gray-900">Relatórios</h1>
-            <p className="text-sm text-gray-500 mt-0.5">
-              Selecione empresa e períodos, depois navegue entre Demonstrações e Notas Explicativas
-            </p>
-          </div>
-        </div>
+      <div>
+        <h1 className={TITULO}>Relatórios</h1>
+        <p className={SUBTITULO}>
+          Selecione empresa e períodos, depois navegue entre Demonstrações e Notas Explicativas
+        </p>
       </div>
 
       {/* Filtro + Buscar */}
-      <div className="px-8 py-5 border-b border-gray-200">
+      <div className={CARTAO_FILTROS}>
         <NotaFiltro onChange={setParams} />
-        <div className="mt-4">
+        <div className="pt-1">
           <button
             onClick={handleBuscar}
             disabled={!params || buscando}
@@ -46,29 +42,17 @@ function DFsHeader() {
       </div>
 
       {/* Abas */}
-      <div className="flex px-8">
+      <div className={ABAS}>
         <NavLink
           to="/dfs/demonstracoes"
-          className={({ isActive }) =>
-            `flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              isActive
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`
-          }
+          className={({ isActive }) => classeAba(isActive)}
         >
           <TrendingUp size={15} />
           Demonstrações
         </NavLink>
         <NavLink
           to="/dfs/notas-explicativas"
-          className={({ isActive }) =>
-            `flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              isActive
-                ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-            }`
-          }
+          className={({ isActive }) => classeAba(isActive)}
         >
           <StickyNote size={15} />
           Notas Explicativas
@@ -83,7 +67,7 @@ export default function DFsLayout() {
     <DFsProvider>
       <div className="flex-1 flex flex-col">
         <DFsHeader />
-        <div className="flex-1 px-8 py-6 overflow-y-auto">
+        <div className="flex-1 px-8 pb-8 overflow-y-auto">
           <Outlet />
         </div>
       </div>

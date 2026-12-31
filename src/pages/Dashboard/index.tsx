@@ -8,6 +8,7 @@ import {
   useDashboardData
 } from './useDashboard'
 import OverviewMode from './OverviewMode'
+import { PAGINA_FIXA, TOPO_FIXO, CORPO_FIXO, CabecalhoPagina, CartaoFiltros, CampoFiltro, SELECT_FILTRO, classePilula } from '../../components/pagina'
 import DrilldownMode from './DrilldownMode'
 
 export default function Dashboard(): JSX.Element {
@@ -90,47 +91,31 @@ export default function Dashboard(): JSX.Element {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className={PAGINA_FIXA}>
       {/* Header */}
-      <div className="flex-shrink-0 px-6 py-4 border-b border-gray-200 bg-white">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <LayoutDashboard size={20} className="text-blue-600" />
-            <h1 className="text-lg font-semibold text-gray-900">Dashboard</h1>
-          </div>
-          {data.latestMes && (
-            <span className="text-xs text-gray-500">
-              Ref.: {['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'][data.latestMes - 1]}/{ano}
-            </span>
-          )}
-        </div>
-
-        {/* Filter row */}
-        <div className="flex flex-wrap items-center gap-4">
-          {/* Ano */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-gray-500 font-medium">Ano</span>
+      <div className={TOPO_FIXO}>
+        <CabecalhoPagina
+          titulo="Dashboard"
+          subtitulo={data.latestMes
+            ? `Posição até ${['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'][data.latestMes - 1]}/${ano}, pelos balancetes importados`
+            : 'Visão do ano pelos balancetes importados'}
+        />
+        <CartaoFiltros>
+          <CampoFiltro rotulo="Ano">
             <select
               value={ano}
               onChange={e => setAno(parseInt(e.target.value))}
-              className="text-sm border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className={SELECT_FILTRO}
             >
               {anos.length === 0 && <option value={currentYear}>{currentYear}</option>}
               {anos.map(a => <option key={a} value={a}>{a}</option>)}
             </select>
-          </div>
-
-          {/* Empresas */}
+          </CampoFiltro>
           {empresas.length > 1 && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs text-gray-500 font-medium">Empresa</span>
+            <CampoFiltro rotulo="Empresa">
               <button
                 onClick={clearEmpresas}
-                className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
-                  selectedEmpresaIds.length === 0
-                    ? 'bg-blue-600 text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
+                className={classePilula(selectedEmpresaIds.length === 0)}
               >
                 Todas
               </button>
@@ -138,37 +123,30 @@ export default function Dashboard(): JSX.Element {
                 <button
                   key={e.id}
                   onClick={() => toggleEmpresa(e.id)}
-                  className={`px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
-                    selectedEmpresaIds.includes(e.id)
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
+                  className={classePilula(selectedEmpresaIds.includes(e.id))}
                 >
                   {e.abreviacao}
                 </button>
               ))}
-            </div>
+            </CampoFiltro>
           )}
-
-          {/* BP/DRE Drill-down */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs text-gray-500 font-medium">Classificação</span>
+          <CampoFiltro rotulo="Classificação">
             <select
               value={bpDreId ?? ''}
               onChange={e => setBpDre(e.target.value ? parseInt(e.target.value) : null)}
-              className="text-sm border border-gray-300 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className={SELECT_FILTRO}
             >
               <option value="">Visão Geral</option>
               {bpDreList.map(b => (
                 <option key={b.id} value={b.id}>{b.desc_bp_dre}</option>
               ))}
             </select>
-          </div>
-        </div>
+          </CampoFiltro>
+        </CartaoFiltros>
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto bg-gray-50 p-6">
+      <div className={`${CORPO_FIXO}`}>
         {data.isLoading ? (
           <div className="flex items-center justify-center h-48 text-gray-500">
             <Loader2 className="animate-spin mr-2" size={20} /> Carregando dados...

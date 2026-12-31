@@ -1,6 +1,6 @@
 // Preparação e gravação da importação de razão do imobilizado (Fase 24, DATABASE.md §1-O).
 import { supabase } from '../../lib/supabase'
-import { lerRazao, agruparPorMes, type FonteRazao, type LancRazao, type MovMensal } from '../../lib/razaoParsers'
+import { lerRazaoArquivos, agruparPorMes, ROTULO_FONTE, type ArquivoRazao, type FonteRazao, type LancRazao, type MovMensal } from '../../lib/razaoParsers'
 import { classificarImob, type LancClassificavel, type NaturezaImob, type PapelContrapartida } from '../../lib/imobRegras'
 import { fetchContasImob, type ContaImob } from '../../lib/imobilizado'
 import { fetchContasDFC, fetchItensDFC, fetchPapeisDFC } from '../../lib/dfc'
@@ -46,6 +46,8 @@ export interface Preparacao {
   cnpjArquivo?: string
   /** contas do imobilizado do arquivo sem classe no plano (não importadas) */
   contasSemClasse: { conta: string; desc: string }[]
+  /** Sienge (uma conta por arquivo): contas classificadas que não vieram em nenhum arquivo */
+  contasAusentes: { conta: string; desc: string }[]
 }
 
 interface Vigencia { ano: number; planoId: number }
@@ -58,9 +60,16 @@ export interface LancPreparado extends LancClassificavel {
 const chaveManual = (l: { data: string; conta: string; debito: number; credito: number; historico: string }) =>
   [l.data, l.conta, l.debito.toFixed(2), l.credito.toFixed(2), l.historico].join('|')
 
+/** Nome gravado na importação: o arquivo, ou "N arquivos (primeiro, ...)" quando são vários. */
+export function nomeDosArquivos(arquivos: ArquivoRazao[]): string {
+  if (arquivos.length === 1) return arquivos[0].nome
+  return `${arquivos.length} arquivos (${arquivos.map(a => a.nome).join(', ')})`.slice(0, 255)
+}
+
 export async function prepararImportacao(
-  empresaId: number, buf: ArrayBuffer, nomeArquivo: string, cnpjEmpresa: string | null,
+  empresaId: number, arquivos: ArquivoRazao[], cnpjEmpresa: string | null,
 ): Promise<Preparacao> {
+  const nomeArquivo = nomeDosArquivos(arquivos)
   // 1. Vigências (plano de cada ano) e contas do imobilizado de cada plano
   const { data: vigs, error: eVig } = await supabase
     .from('plano_contas_vigencia').select('ano_vigencia, plano_contas_id').eq('empresa_id', empresaId)
@@ -80,9 +89,9 @@ export async function prepararImportacao(
   }
 
   // 2. Leitura: só as contas classificadas em algum plano da empresa
-  const lido = lerRazao(buf, nomeArquivo, (c) => todasClassificadas.has(c))
+  const lido = lerRazaoArquivos(arquivos, (c) => todasClassificadas.has(c))
   if (lido.cnpj && cnpjEmpresa && digitos(lido.cnpj) !== digitos(cnpjEmpresa)) {
-    throw new Error(`A ECD é do CNPJ ${lido.cnpj}, diferente do CNPJ da empresa selecionada.`)
+    throw new Error(`O arquivo (${ROTULO_FONTE[lido.fonte]}) é do CNPJ ${lido.cnpj}, diferente do CNPJ da empresa selecionada.`)
   }
 
   // contas do arquivo com cara de imobilizado mas sem classe (aviso)
@@ -91,6 +100,23 @@ export async function prepararImportacao(
     if (todasClassificadas.has(conta)) continue
     if (/^1\.?2/.test(conta) && /IMOBILIZ|DEPREC|\(\s*-\s*\)\s*(EDIF|MAQ|MOV|VEIC|COMP|FERR|BENF)/i.test(desc) && conta.length > 6) {
       contasSemClasse.push({ conta, desc })
+    }
+  }
+
+  // Sienge: cada arquivo traz as contas exportadas (mesmo sem movimento); a classificada que
+  // não veio deixaria o mês incompleto (a importação substitui o mês inteiro)
+  const contasAusentes: { conta: string; desc: string }[] = []
+  if (lido.fonte === 'SIENGE' && lido.periodo) {
+    const anos = new Set<number>()
+    for (let a = Number(lido.periodo.ini.slice(0, 4)); a <= Number(lido.periodo.fim.slice(0, 4)); a++) anos.add(a)
+    const vistas = new Set<string>()
+    for (const v of vigencias) {
+      if (!anos.has(v.ano)) continue
+      for (const c of contasPorPlano.get(v.planoId)!.values()) {
+        if (lido.contas.has(c.digitos) || vistas.has(c.digitos)) continue
+        vistas.add(c.digitos)
+        contasAusentes.push({ conta: c.conta, desc: c.desc })
+      }
     }
   }
 
@@ -125,12 +151,16 @@ export async function prepararImportacao(
 
   // 5. Por mês: classificar e conferir
   const meses: MesPreparado[] = []
-  // meses sem movimento entre o primeiro e o último do arquivo também são importados (vazios)
+  // meses sem movimento entre o primeiro e o último do arquivo (ou dentro do período do
+  // relatório, quando a fonte informa) também são importados (vazios)
   const grupos = agruparPorMes(lido.lancamentos)
-  if (grupos.length > 1) {
+  const pIni = lido.periodo ? { ano: Number(lido.periodo.ini.slice(0, 4)), mes: Number(lido.periodo.ini.slice(5, 7)) } : null
+  const pFim = lido.periodo ? { ano: Number(lido.periodo.fim.slice(0, 4)), mes: Number(lido.periodo.fim.slice(5, 7)) } : null
+  if (grupos.length > 1 || pIni) {
     const cheio: typeof grupos = []
-    let a = grupos[0].ano, mm = grupos[0].mes
-    const ult = grupos[grupos.length - 1]
+    const pri = pIni ?? grupos[0]
+    const ult = pFim ?? grupos[grupos.length - 1]
+    let a = pri.ano, mm = pri.mes
     while (a * 100 + mm <= ult.ano * 100 + ult.mes) {
       cheio.push(grupos.find(x => x.ano === a && x.mes === mm) ?? { ano: a, mes: mm, lancamentos: [], debito: 0, credito: 0 })
       if (++mm > 12) { mm = 1; a++ }
@@ -205,7 +235,7 @@ export async function prepararImportacao(
 
   return {
     fonte: lido.fonte, arquivo: nomeArquivo, meses, contasNoArquivo: lido.contas.size,
-    linhasInvalidas: lido.linhasInvalidas, cnpjArquivo: lido.cnpj, contasSemClasse,
+    linhasInvalidas: lido.linhasInvalidas, cnpjArquivo: lido.cnpj, contasSemClasse, contasAusentes,
   }
 }
 

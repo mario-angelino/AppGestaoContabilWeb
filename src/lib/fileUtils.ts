@@ -44,6 +44,30 @@ export function pickFileWithName(accept: string): Promise<{ buf: ArrayBuffer; na
   })
 }
 
+/** Vários arquivos de uma vez (lidos na ordem do nome). Nenhum escolhido: null. */
+export function pickFilesWithName(accept: string): Promise<{ buf: ArrayBuffer; name: string }[] | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = accept
+    input.multiple = true
+    input.style.display = 'none'
+    document.body.appendChild(input)
+
+    input.onchange = () => {
+      const files = [...(input.files ?? [])].sort((a, b) => a.name.localeCompare(b.name))
+      document.body.removeChild(input)
+      if (!files.length) { resolve(null); return }
+      Promise.all(files.map(f => f.arrayBuffer().then(buf => ({ buf, name: f.name }))))
+        .then(resolve, () => resolve(null))
+    }
+
+    input.oncancel = () => { document.body.removeChild(input); resolve(null) }
+
+    input.click()
+  })
+}
+
 export function pickExcelFile(): Promise<ArrayBuffer | null> {
   return openFilePicker('.xlsx,.xls')
 }

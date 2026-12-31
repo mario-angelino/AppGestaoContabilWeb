@@ -4,10 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/subir.mjs homologacao",
+    "prod": "node scripts/subir.mjs producao",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc -b",
+    "migrar:homologacao": "node scripts/migrar.mjs homologacao",
+    "migrar:producao": "node scripts/migrar.mjs producao",
+    "backup:homologacao": "node scripts/backup-banco.mjs --homologacao",
+    "backup:producao": "node scripts/backup-banco.mjs --producao",
+    "check:database": "node scripts/verificar-database-md.mjs",
+    "types:gen": "node scripts/gerar-tipos.mjs",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "copiar:producao-para-homologacao": "node scripts/copiar-producao-para-homologacao.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
@@ -36,8 +45,12 @@
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "pg": "^8.23.1",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.5.2",
     "vite": "^5.3.4"
+  },
+  "engines": {
+    "node": ">=20.12"
   }
 }

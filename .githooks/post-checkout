@@ -1,0 +1,4 @@
+#!/bin/sh
+# Depois de trocar de branch ($3 = 1). Checkout de arquivo ($3 = 0) é ignorado.
+[ "$3" = "1" ] || exit 0
+exec sh "$(git rev-parse --show-toplevel)/.githooks/sincronizar.sh" "$1" "$2"

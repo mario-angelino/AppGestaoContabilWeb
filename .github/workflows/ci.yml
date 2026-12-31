@@ -1,0 +1,31 @@
+name: CI
+
+# A cada pull request e push na main: tipos, build e database.md em sincronia com as migrations.
+# A CI NÃO aplica migrations e não executa DDL, seed ou correção de dados: quem aplica é o
+# Mario, com npm run migrar:homologacao e npm run migrar:producao.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: database.md em sincronia com supabase/migrations/
+        run: npm run check:database
+
+      # O mesmo build que a Netlify faz (tsc -b + vite build): se quebrar aqui, quebraria no ar.
+      - name: Tipos e build
+        run: npm run build

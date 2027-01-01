@@ -6,7 +6,7 @@ import TableHeader from '@tiptap/extension-table-header'
 import TableCell from '@tiptap/extension-table-cell'
 import TextAlign from '@tiptap/extension-text-align'
 import { useEffect } from 'react'
-import { Trash2, AlignLeft, AlignCenter, AlignRight, AlignJustify } from 'lucide-react'
+import { Trash2, AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic } from 'lucide-react'
 
 interface RichTextEditorProps {
   value: string
@@ -27,6 +27,8 @@ export default function RichTextEditor({ value, onChange, editable = true, place
     ],
     content: value,
     editable,
+    // a barra mostra o negrito/alinhamento ativo da seleção: redesenha a cada mudança
+    shouldRerenderOnTransaction: true,
     onUpdate: ({ editor }) => {
       onChange?.(editor.getHTML())
     },
@@ -70,6 +72,25 @@ export default function RichTextEditor({ value, onChange, editable = true, place
   return (
     <div className="border border-gray-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-blue-500">
       <div className="flex items-center gap-1 border-b border-gray-200 px-2 py-1">
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleBold().run()}
+          className={`p-1.5 rounded hover:bg-gray-100 transition-colors ${editor.isActive('bold') ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:text-gray-900'}`}
+          title="Negrito (Ctrl+B)"
+          aria-pressed={editor.isActive('bold')}
+        >
+          <Bold size={14} />
+        </button>
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().toggleItalic().run()}
+          className={`p-1.5 rounded hover:bg-gray-100 transition-colors ${editor.isActive('italic') ? 'text-blue-600 bg-blue-50' : 'text-gray-600 hover:text-gray-900'}`}
+          title="Itálico (Ctrl+I)"
+          aria-pressed={editor.isActive('italic')}
+        >
+          <Italic size={14} />
+        </button>
+        <span className="w-px h-4 bg-gray-200 mx-1" />
         {alinhamentos.map(({ value, label, Icon }) => (
           <button
             key={value}

@@ -410,6 +410,19 @@ export async function clonarNotaParaPeriodo(idNota: number, anoDestino: number, 
       .maybeSingle()
     if (e2) throw e2
     if (existente) return { ok: false, reason: 'conflict' }
+  } else if (origem.titulo) {
+    // nota de texto/livre/especial: pula se o destino já tem uma do mesmo tipo e título
+    const { data: mesmas, error: e2 } = await supabase
+      .from('nota_explicativa_bp_dre')
+      .select('id')
+      .eq('id_empresa', idEmpresa)
+      .eq('ano', anoDestino)
+      .eq('mes', mesDestino)
+      .eq('tipo', origem.tipo)
+      .ilike('titulo', origem.titulo.trim().replace(/[\\%_]/g, '\\$&'))
+      .limit(1)
+    if (e2) throw e2
+    if (mesmas?.length) return { ok: false, reason: 'conflict' }
   }
 
   const { data: nova, error: e3 } = await supabase

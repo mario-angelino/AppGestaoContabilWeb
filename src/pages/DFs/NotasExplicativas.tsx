@@ -29,7 +29,7 @@ import NotaInvestEditor from './NotaInvestEditor'
 import NotaPlEditor from './NotaPlEditor'
 import { useDFsContext } from './DFsContext'
 import { useGrupoId } from '../../contexts/GrupoContext'
-import { CARTAO } from '../../components/pagina'
+import { CARTAO, BOTAO_SECUNDARIO, SELECT_FILTRO } from '../../components/pagina'
 import { usePerfil } from '../../lib/usePerfil'
 
 interface Resultado {
@@ -311,10 +311,16 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
     <div className="space-y-6">
       {/* Ações */}
       {notas.length > 0 && (
-        <div className="flex justify-end">
+        <div className="flex flex-wrap items-start justify-end gap-2">
+          {isInterno && (
+            <>
+              <CopiarLoteButton notas={notas} idEmpresaAtual={idEmpresa} onDone={invalidate} />
+              <CopiarLoteButton notas={notas} idEmpresaAtual={idEmpresa} outraEmpresa onDone={invalidate} />
+            </>
+          )}
           <button
             onClick={() => setImprimindo(true)}
-            className="flex items-center gap-2 bg-white border border-gray-200 shadow-sm text-gray-700 px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"
+            className={BOTAO_SECUNDARIO}
           >
             <Printer size={16} />
             Imprimir
@@ -551,6 +557,149 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   )
 }
 
+/**
+ * Cópia em lote: copia TODAS as notas da página para outro período (da mesma empresa) ou,
+ * com `outraEmpresa`, para um período de outra empresa. Nota por nota, com o mesmo
+ * clonarNotaParaPeriodo dos botões de cada cartão; as que já existem no destino são puladas.
+ */
+function CopiarLoteButton({ notas, idEmpresaAtual, outraEmpresa = false, onDone }: {
+  notas: NotaExplicativaBpDre[]
+  idEmpresaAtual: number
+  outraEmpresa?: boolean
+  onDone: () => void
+}) {
+  const [aberto, setAberto] = useState(false)
+  const [empresaSel, setEmpresaSel] = useState<number | ''>('')
+  const [periodoSel, setPeriodoSel] = useState('')
+  const [copiando, setCopiando] = useState<{ feitas: number; total: number } | null>(null)
+  const [resultado, setResultado] = useState<{ copiadas: number; puladas: string[]; falhas: string[] } | null>(null)
+  const idGrupo = useGrupoId()
+
+  const idEmpresaDestino = outraEmpresa ? empresaSel : idEmpresaAtual
+
+  const { data: empresas = [] } = useQuery({
+    queryKey: ['empresas_ativas', idGrupo],
+    queryFn: () => fetchEmpresasAtivas(idGrupo),
+    enabled: aberto && outraEmpresa,
+  })
+  const { data: periodos = [] } = useQuery({
+    queryKey: ['periodos_disponiveis', idEmpresaDestino],
+    queryFn: () => fetchPeriodosDisponiveis(Number(idEmpresaDestino)),
+    enabled: aberto && idEmpresaDestino !== '',
+  })
+
+  const nomeNota = (n: NotaExplicativaBpDre) =>
+    `${n.numero_nota != null ? `Nº ${n.numero_nota} ` : ''}${n.tipo === 'quadro' ? (n.class_bp_dre?.desc_bp_dre ?? n.titulo ?? `Nota #${n.id}`) : (n.titulo ?? `Nota #${n.id}`)}`
+
+  function fechar() {
+    setAberto(false)
+    setEmpresaSel('')
+    setPeriodoSel('')
+  }
+
+  async function handleCopiar() {
+    if (!periodoSel || idEmpresaDestino === '') return
+    const [anoStr, mesStr] = periodoSel.split('-')
+    const destAno = Number(anoStr)
+    const destMes = Number(mesStr)
+    const puladas: string[] = []
+    const falhas: string[] = []
+    let copiadas = 0
+    setResultado(null)
+    setCopiando({ feitas: 0, total: notas.length })
+    try {
+      for (const [i, nota] of notas.entries()) {
+        try {
+          const res = await clonarNotaParaPeriodo(nota.id, destAno, destMes, outraEmpresa ? Number(idEmpresaDestino) : undefined)
+          if (res.ok) copiadas++
+          else puladas.push(nomeNota(nota))
+        } catch {
+          falhas.push(nomeNota(nota))
+        }
+        setCopiando({ feitas: i + 1, total: notas.length })
+      }
+    } finally {
+      setCopiando(null)
+      setResultado({ copiadas, puladas, falhas })
+      fechar()
+      onDone()
+    }
+  }
+
+  const rotulo = outraEmpresa ? 'Copiar todas para empresa' : 'Copiar todas'
+  const Icone = outraEmpresa ? Building2 : Copy
+
+  return (
+    <div className="flex flex-col items-end gap-1.5 max-w-full">
+      {!aberto ? (
+        <button onClick={() => { setAberto(true); setResultado(null) }} className={BOTAO_SECUNDARIO}>
+          <Icone size={16} />
+          {rotulo}
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2 rounded-lg bg-white border border-gray-200 shadow-sm px-2.5 py-1.5">
+          <span className="flex items-center gap-1.5 text-sm font-medium text-gray-700">
+            <Icone size={15} />
+            {rotulo} ({notas.length})
+          </span>
+          {outraEmpresa && (
+            <select
+              value={empresaSel}
+              onChange={e => { setEmpresaSel(e.target.value === '' ? '' : Number(e.target.value)); setPeriodoSel('') }}
+              disabled={!!copiando}
+              className={SELECT_FILTRO}
+            >
+              <option value="">Empresa destino…</option>
+              {empresas.filter(e => e.id !== idEmpresaAtual).map(e => (
+                <option key={e.id} value={e.id}>{e.abreviacao} — {e.razao_social}</option>
+              ))}
+            </select>
+          )}
+          <select
+            value={periodoSel}
+            onChange={e => setPeriodoSel(e.target.value)}
+            disabled={idEmpresaDestino === '' || !!copiando}
+            className={SELECT_FILTRO}
+          >
+            <option value="">Período destino…</option>
+            {periodos.map(p => (
+              <option key={`${p.ano}-${p.mes}`} value={`${p.ano}-${p.mes}`}>{MESES[p.mes - 1]}/{p.ano}</option>
+            ))}
+          </select>
+          <button
+            onClick={handleCopiar}
+            disabled={!periodoSel || idEmpresaDestino === '' || !!copiando}
+            className="text-sm text-blue-600 hover:text-blue-800 font-medium px-2 py-1 rounded-lg hover:bg-blue-50 disabled:opacity-50 transition-colors"
+          >
+            {copiando ? `Copiando ${copiando.feitas}/${copiando.total}…` : 'OK'}
+          </button>
+          {!copiando && (
+            <button onClick={fechar} className="text-sm text-gray-500 hover:text-gray-700 px-2 py-1">
+              Cancelar
+            </button>
+          )}
+        </div>
+      )}
+      {resultado && (
+        <div className="flex items-start gap-2 rounded-lg bg-white border border-gray-200 shadow-sm px-3 py-2 text-xs text-gray-600 max-w-md">
+          <div className="space-y-0.5">
+            <p className="font-medium text-gray-800">
+              {resultado.copiadas} nota(s) copiada(s)
+              {resultado.puladas.length > 0 && `, ${resultado.puladas.length} já existia(m) no destino`}
+              {resultado.falhas.length > 0 && `, ${resultado.falhas.length} com erro`}
+            </p>
+            {resultado.puladas.length > 0 && <p>Puladas: {resultado.puladas.join('; ')}</p>}
+            {resultado.falhas.length > 0 && <p className="text-red-600">Com erro: {resultado.falhas.join('; ')}</p>}
+          </div>
+          <button onClick={() => setResultado(null)} className="text-gray-400 hover:text-gray-600" aria-label="Fechar aviso">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function CopiarNotaButton({ nota, idEmpresa, onDone }: {
   nota: NotaExplicativaBpDre
   idEmpresa: number
@@ -577,7 +726,7 @@ function CopiarNotaButton({ nota, idEmpresa, onDone }: {
     try {
       const res = await clonarNotaParaPeriodo(nota.id, destAno, destMes)
       if (!res.ok) {
-        setErro('Já existe uma nota para este item no período selecionado.')
+        setErro('Esta nota já existe no período selecionado.')
         return
       }
       setAberto(false)
@@ -667,7 +816,7 @@ function CopiarParaEmpresaButton({ nota, idEmpresaAtual, onDone }: {
     try {
       const res = await clonarNotaParaPeriodo(nota.id, destAno, destMes, destEmpresa)
       if (!res.ok) {
-        setErro('Já existe uma nota para este item no período/empresa selecionado.')
+        setErro('Esta nota já existe no período/empresa selecionado.')
         return
       }
       setAberto(false)

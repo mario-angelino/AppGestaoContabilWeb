@@ -10,15 +10,6 @@ function alignFromStyle(el: Element): Align {
   return (m?.[1] as Align) ?? 'left'
 }
 
-/** true se todo o conteúdo de `el` está envolvido por alguma das tags informadas (ex.: parágrafo todo em negrito). */
-function isFullyWrapped(el: Element, tags: string[]): boolean {
-  if (tags.includes(el.tagName)) return true
-  if (el.children.length === 1 && (el.textContent ?? '').trim() === (el.children[0].textContent ?? '').trim()) {
-    return isFullyWrapped(el.children[0], tags)
-  }
-  return false
-}
-
 // ── PDF ──────────────────────────────────────────────────────────────────
 
 const PDF_MARGIN_BOTTOM = 15
@@ -38,6 +29,25 @@ function ensureSpace(doc: jsPDF, cursor: PdfCursor, needed: number, marginTop: n
   }
 }
 
+interface PdfRun { text: string; bold: boolean; italic: boolean }
+
+/** Trechos de texto do parágrafo com o negrito/itálico de cada um (<strong>/<b>, <em>/<i>). */
+function pdfRuns(node: Node, bold: boolean, italic: boolean, out: PdfRun[]): PdfRun[] {
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType === Node.TEXT_NODE) {
+      if (child.textContent) out.push({ text: child.textContent, bold, italic })
+    } else if (child.nodeType === Node.ELEMENT_NODE) {
+      const tag = (child as Element).tagName.toLowerCase()
+      if (tag === 'br') { out.push({ text: '\n', bold, italic }); continue }
+      pdfRuns(child, bold || tag === 'strong' || tag === 'b', italic || tag === 'em' || tag === 'i', out)
+    }
+  }
+  return out
+}
+
+const fonteDe = (r: { bold: boolean; italic: boolean }) =>
+  r.bold && r.italic ? 'bolditalic' : r.bold ? 'bold' : r.italic ? 'italic' : 'normal'
+
 function renderPdfParagraph(doc: jsPDF, el: Element, cursor: PdfCursor, x: number, maxWidth: number, marginTop: number, prefix = ''): void {
   const text = (prefix + (el.textContent ?? '').trim()).trim()
   if (!text) {
@@ -48,20 +58,54 @@ function renderPdfParagraph(doc: jsPDF, el: Element, cursor: PdfCursor, x: numbe
   const align = alignFromStyle(el)
   const isHeading = /^h[1-6]$/.test(tag)
   const fontSize = isHeading ? (tag === 'h1' ? 16 : tag === 'h2' ? 14.5 : 13.5) : 12
-  const bold = isHeading || isFullyWrapped(el, ['STRONG', 'B'])
-  const italic = isFullyWrapped(el, ['EM', 'I'])
-  doc.setFont('helvetica', bold && italic ? 'bolditalic' : bold ? 'bold' : italic ? 'italic' : 'normal')
   doc.setFontSize(fontSize)
   doc.setTextColor(30, 30, 30)
 
-  const lines = doc.splitTextToSize(text, maxWidth) as string[]
+  // palavras com a fonte de cada trecho; quebra de linha medindo cada palavra na sua fonte
+  type Palavra = { text: string; font: string; w: number; espaco: number }
+  const runs = pdfRuns(el, isHeading, false, prefix ? [{ text: prefix, bold: isHeading, italic: false }] : [])
+  const linhas: Palavra[][] = [[]]
+  let pendenteEspaco = false
+  for (const r of runs) {
+    const font = fonteDe(r)
+    doc.setFont('helvetica', font)
+    const espaco = doc.getTextWidth(' ')
+    for (const parte of r.text.split(/(\s+)/)) {
+      if (parte === '') continue
+      if (/^\s+$/.test(parte)) {
+        if (parte.includes('\n')) { linhas.push([]); pendenteEspaco = false } else pendenteEspaco = true
+        continue
+      }
+      const w = doc.getTextWidth(parte)
+      const linha = linhas[linhas.length - 1]
+      const ant = linha[linha.length - 1]
+      if (ant && !pendenteEspaco) {
+        // mesma palavra com fonte trocada no meio (ex.: <b>Nota</b>s): cola na anterior
+        linha.push({ text: parte, font, w, espaco: 0 })
+      } else {
+        const largura = linha.reduce((s, p) => s + p.espaco + p.w, 0)
+        const esp = linha.length ? espaco : 0
+        if (linha.length && largura + esp + w > maxWidth) linhas.push([{ text: parte, font, w, espaco: 0 }])
+        else linha.push({ text: parte, font, w, espaco: esp })
+      }
+      pendenteEspaco = false
+    }
+  }
+
   const lineHeight = fontSize * 0.42
-  for (const line of lines) {
+  for (const linha of linhas) {
     ensureSpace(doc, cursor, lineHeight, marginTop)
-    const lx = align === 'center' ? x + maxWidth / 2 : align === 'right' ? x + maxWidth : x
-    doc.text(line, lx, cursor.y, { align: align === 'justify' ? 'left' : align, maxWidth })
+    const largura = linha.reduce((s, p) => s + p.espaco + p.w, 0)
+    let lx = align === 'center' ? x + (maxWidth - largura) / 2 : align === 'right' ? x + maxWidth - largura : x
+    for (const p of linha) {
+      lx += p.espaco
+      doc.setFont('helvetica', p.font)
+      doc.text(p.text, lx, cursor.y)
+      lx += p.w
+    }
     cursor.y += lineHeight
   }
+  doc.setFont('helvetica', 'normal')
   cursor.y += 1.5
 }
 

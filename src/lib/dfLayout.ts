@@ -12,6 +12,7 @@
 //   total da seção com linha em cima e embaixo; total do ativo / passivo com linha dupla embaixo.
 import { isAtivoSg, isPLSg, type CalcDFResult, type GrupoVal } from './dfUtils'
 import type { DFParams } from './dfData'
+import { emUnidades, fmtAbsEscala, textoEscala, type Escala } from './arredondamento'
 import { linhasDMPL, tituloDMPL, totalLinha, type DMPLResult } from './dmpl'
 import { apresentacaoDFC, tituloDFC, type DFCResult } from './dfc'
 
@@ -79,17 +80,17 @@ export function tituloDRA(params: DFParams): string {
     : `Demonstração do Resultado Abrangente do exercício findo em ${extenso(params.periodo2)}`
 }
 
-export function notaValores(emMilhares: boolean): string {
-  return emMilhares ? '(valores expressos em milhares de reais)' : '(valores expressos em reais)'
+export function notaValores(escala: Escala): string {
+  return textoEscala(escala)
 }
 
 export const RODAPE_NE = 'As notas explicativas são parte integrante das demonstrações financeiras'
 
-/** Valor no padrão do modelo: 1.234 / (1.234) / - */
-export function fmtValorDF(v: number, emMilhares: boolean): string {
-  const n = Math.round(emMilhares ? v / 1000 : v)
+/** Valor no padrão do modelo: 1.234 / (1.234) / - (com centavos: 1.234,56) */
+export function fmtValorDF(v: number, escala: Escala): string {
+  const n = emUnidades(v, escala)
   if (n === 0) return '-'
-  const abs = Math.abs(n).toLocaleString('pt-BR', { maximumFractionDigits: 0 })
+  const abs = fmtAbsEscala(v, escala)
   return n < 0 ? `(${abs})` : abs
 }
 
@@ -116,13 +117,13 @@ function tituloDoGrupo(nomeTotal: string): string | null {
  * Linhas da DRE. `dfs` em ordem de coluna (período mais antigo primeiro).
  * Linha cujo valor é zero em todas as colunas não é impressa (como na tela).
  */
-export function montarDRE(dfs: CalcDFResult[], emMilhares: boolean): BlocoDF[] {
+export function montarDRE(dfs: CalcDFResult[], escala: Escala): BlocoDF[] {
   const n = dfs.length
   const base = dfs[n - 1]
   const itens = base.gruposResultado.flatMap(g => g.itens)
   const saldoEm = (df: CalcDFResult, id: number) =>
     df.gruposResultado.flatMap(g => g.itens).find(i => i.id === id)?.saldo ?? 0
-  const valores = (id: number) => dfs.map(df => fmtValorDF(saldoEm(df, id), emMilhares))
+  const valores = (id: number) => dfs.map(df => fmtValorDF(saldoEm(df, id), escala))
 
   const visiveis = itens.filter(i => i.isCalculada || dfs.some(df => saldoEm(df, i.id) !== 0))
   const linhas: LinhaDF[] = []
@@ -155,7 +156,7 @@ export function montarDRE(dfs: CalcDFResult[], emMilhares: boolean): BlocoDF[] {
   const prejuizo = dfs.every(df => df.totalResultado < 0)
   linhas.push({
     texto: prejuizo ? 'Prejuízo do exercício' : 'Lucro líquido do exercício',
-    valores: dfs.map(df => fmtValorDF(df.totalResultado, emMilhares)),
+    valores: dfs.map(df => fmtValorDF(df.totalResultado, escala)),
     negrito: true, topo: true, base: 'dupla',
   })
   return [{ rotulo: '', linhas }]
@@ -168,19 +169,19 @@ export function montarDRE(dfs: CalcDFResult[], emMilhares: boolean): BlocoDF[] {
  * Outros resultados abrangentes ainda não têm origem no app (viriam dos ajustes de avaliação
  * patrimonial no PL, com a class_dmpl): saem zerados ("-").
  */
-export function montarDRA(dfs: CalcDFResult[], emMilhares: boolean): BlocoDF[] {
+export function montarDRA(dfs: CalcDFResult[], escala: Escala): BlocoDF[] {
   const n = dfs.length
   const ora = dfs.map(() => 0)
   return [{
     rotulo: '',
     linhas: [
-      { texto: 'Resultado do exercício', valores: dfs.map(df => fmtValorDF(df.totalResultado, emMilhares)) },
+      { texto: 'Resultado do exercício', valores: dfs.map(df => fmtValorDF(df.totalResultado, escala)) },
       ESPACO(n), ESPACO(n),
-      { texto: 'Outros resultados abrangentes', valores: ora.map(v => fmtValorDF(v, emMilhares)) },
+      { texto: 'Outros resultados abrangentes', valores: ora.map(v => fmtValorDF(v, escala)) },
       ESPACO(n), ESPACO(n),
       {
         texto: 'Resultado abrangente total',
-        valores: dfs.map((df, i) => fmtValorDF(df.totalResultado + ora[i], emMilhares)),
+        valores: dfs.map((df, i) => fmtValorDF(df.totalResultado + ora[i], escala)),
         negrito: true, topo: true, base: 'dupla',
       },
     ],
@@ -205,9 +206,9 @@ function nomeTotalSecao(secao: string): string {
  * como linha própria (como na tela), e o total do passivo inclui o PL.
  * Item zerado em todas as colunas não é impresso.
  */
-export function montarBP(dfs: CalcDFResult[], emMilhares: boolean): BlocoDF[] {
+export function montarBP(dfs: CalcDFResult[], escala: Escala): BlocoDF[] {
   const n = dfs.length
-  const fmt = (v: number) => fmtValorDF(v, emMilhares)
+  const fmt = (v: number) => fmtValorDF(v, escala)
   const base = dfs[n - 1]
   const grupoEm = (df: CalcDFResult, id: number) => df.gruposBP.find(g => g.subgrupo.id === id)
   const saldoEm = (df: CalcDFResult, sg: number, id: number) => grupoEm(df, sg)?.itens.find(i => i.id === id)?.saldo ?? 0
@@ -264,10 +265,10 @@ export function montarBP(dfs: CalcDFResult[], emMilhares: boolean): BlocoDF[] {
  * com linha em cima e embaixo dos valores (o último com linha dupla); entre os trechos,
  * resultado do exercício, movimentações e "Outras movimentações".
  */
-export function montarDMPL(d: DMPLResult, emMilhares: boolean): BlocoDF[] {
+export function montarDMPL(d: DMPLResult, escala: Escala): BlocoDF[] {
   const cols = d.colunas
   const n = cols.length + 1
-  const fmt = (v: number) => fmtValorDF(v, emMilhares)
+  const fmt = (v: number) => fmtValorDF(v, escala)
   const linhas: LinhaDF[] = []
   for (const l of linhasDMPL(d)) {
     const valores = [...cols.map(c => fmt(l.valores[c.id] ?? 0)), fmt(totalLinha(l.valores, cols))]
@@ -290,9 +291,9 @@ export function montarDMPL(d: DMPLResult, emMilhares: boolean): BlocoDF[] {
  * sublinhados, itens com ". " e recuo, total de cada atividade em negrito com linha em cima
  * e embaixo; no fim, a variação do caixa e a conferência com o saldo inicial e final.
  */
-export function montarDFC(d: DFCResult, emMilhares: boolean): BlocoDF[] {
+export function montarDFC(d: DFCResult, escala: Escala): BlocoDF[] {
   const n = d.trechos.length
-  const fmt = (vs: number[]) => vs.map(v => fmtValorDF(v, emMilhares))
+  const fmt = (vs: number[]) => vs.map(v => fmtValorDF(v, escala))
   const linhas: LinhaDF[] = []
   for (const l of apresentacaoDFC(d)) {
     switch (l.tipo) {
@@ -336,17 +337,17 @@ export interface ExtrasDF {
 }
 
 /** As DFs escolhidas, já montadas e na ordem do modelo. `dfs` em ordem de coluna. */
-export function montarDFs(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, emMilhares: boolean,
+export function montarDFs(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, escala: Escala,
   extras: ExtrasDF = {}): DFImpressa[] {
   const quero = new Set(siglas)
   const out: DFImpressa[] = []
   for (const { sigla, nome } of ORDEM_DFS) {
     if (!quero.has(sigla)) continue
-    if (sigla === 'BP') out.push({ sigla, nome, titulo: tituloBP(params), blocos: montarBP(dfs, emMilhares) })
-    if (sigla === 'DRE') out.push({ sigla, nome, titulo: tituloDRE(params), blocos: montarDRE(dfs, emMilhares) })
-    if (sigla === 'DRA') out.push({ sigla, nome, titulo: tituloDRA(params), blocos: montarDRA(dfs, emMilhares) })
-    if (sigla === 'DMPL' && extras.dmpl) out.push({ sigla, nome, titulo: tituloDMPL(extras.dmpl), blocos: montarDMPL(extras.dmpl, emMilhares) })
-    if (sigla === 'DFC' && extras.dfc) out.push({ sigla, nome, titulo: tituloDFC(extras.dfc), blocos: montarDFC(extras.dfc, emMilhares) })
+    if (sigla === 'BP') out.push({ sigla, nome, titulo: tituloBP(params), blocos: montarBP(dfs, escala) })
+    if (sigla === 'DRE') out.push({ sigla, nome, titulo: tituloDRE(params), blocos: montarDRE(dfs, escala) })
+    if (sigla === 'DRA') out.push({ sigla, nome, titulo: tituloDRA(params), blocos: montarDRA(dfs, escala) })
+    if (sigla === 'DMPL' && extras.dmpl) out.push({ sigla, nome, titulo: tituloDMPL(extras.dmpl), blocos: montarDMPL(extras.dmpl, escala) })
+    if (sigla === 'DFC' && extras.dfc) out.push({ sigla, nome, titulo: tituloDFC(extras.dfc), blocos: montarDFC(extras.dfc, escala) })
   }
   return out
 }

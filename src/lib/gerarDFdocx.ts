@@ -1,3 +1,4 @@
+import type { Escala } from './arredondamento'
 import {
   Document,
   Header,
@@ -59,8 +60,8 @@ export async function buildPageHeader(params: DFParams): Promise<Header | undefi
   })
 }
 
-export function buildDocxBodyHeader(params: DFParams, titulo: string, emMilhares = false): Paragraph[] {
-  const notaValores = emMilhares ? '(valores expressos em R$ mil)' : '(valores expressos em R$)'
+export function buildDocxBodyHeader(params: DFParams, titulo: string, escala: Escala = 'reais'): Paragraph[] {
+  const notaValores = escala === 'mil' ? '(valores expressos em R$ mil)' : '(valores expressos em R$)'
   return [
     new Paragraph({
       children: [new TextRun({ text: params.empresa.razao_social.toUpperCase(), bold: true, size: 24, font: 'Arial' })],
@@ -134,7 +135,7 @@ function celulaDF(texto: string, largura: number, o: {
 }
 
 /** Cabeçalho do corpo no padrão do modelo: razão social, título, unidade e a linha grossa. */
-function cabecalhoModelo(params: DFParams, titulo: string, emMilhares: boolean, novaPagina: boolean): Paragraph[] {
+function cabecalhoModelo(params: DFParams, titulo: string, escala: Escala, novaPagina: boolean): Paragraph[] {
   const run = (text: string, bold = false) => new TextRun({ text, bold, font: F_DF, size: SZ_DF })
   return [
     new Paragraph({ pageBreakBefore: novaPagina, children: [run(params.empresa.razao_social.toUpperCase(), true)] }),
@@ -142,7 +143,7 @@ function cabecalhoModelo(params: DFParams, titulo: string, emMilhares: boolean, 
     new Paragraph({
       spacing: { before: 60, after: 360 },
       border: { bottom: { style: BorderStyle.SINGLE, size: 18, color: '000000', space: 4 } },
-      children: [run(notaValores(emMilhares))],
+      children: [run(notaValores(escala))],
     }),
   ]
 }
@@ -261,9 +262,9 @@ const linhasDoTitulo = (t: string) => Math.max(1, Math.ceil(t.length / 85))
  * e segue a ordem do modelo (BP, DRE, DRA, DMPL, DFC). As páginas do índice são
  * calculadas pela mesma regra de quebra do PDF.
  */
-export async function gerarDFsDocx(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, emMilhares: boolean,
+export async function gerarDFsDocx(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, escala: Escala,
   extras: ExtrasDF = {}): Promise<void> {
-  const lista = montarDFs(params, dfs, siglas, emMilhares, extras)
+  const lista = montarDFs(params, dfs, siglas, escala, extras)
   if (lista.length === 0) return
   const conjunto = lista.length > 1
   const periodos = periodosDF(params)
@@ -271,7 +272,7 @@ export async function gerarDFsDocx(params: DFParams, dfs: CalcDFResult[], siglas
   const headers = pageHeader ? { default: pageHeader } : undefined
 
   const corpo = lista.flatMap((df, d) => df.blocos.flatMap((b, i) => [
-    ...cabecalhoModelo(params, df.titulo, emMilhares, d > 0 || i > 0),
+    ...cabecalhoModelo(params, df.titulo, escala, d > 0 || i > 0),
     tabelaDF(b, periodos),
   ]))
   const secaoDFs = { properties: { page: PAGINA_A4 }, headers, footers: { default: rodapeModelo() }, children: corpo }

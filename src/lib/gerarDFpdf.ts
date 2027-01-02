@@ -1,3 +1,4 @@
+import type { Escala } from './arredondamento'
 import jsPDF from 'jspdf'
 import { periodoLabel, type CalcDFResult } from './dfUtils'
 import type { DFParams } from './dfData'
@@ -106,7 +107,7 @@ const M = 20                      // margens laterais de 2 cm, como no modelo
  * Desenha uma DF no `doc`: cada bloco começa numa página, com o cabeçalho do modelo.
  * Marca o tipo de cada página em `tipos` (para o rodapé) e devolve a página inicial.
  */
-async function desenharDF(doc: jsPDF, params: DFParams, df: DFImpressa, emMilhares: boolean,
+async function desenharDF(doc: jsPDF, params: DFParams, df: DFImpressa, escala: Escala,
   tipos: TipoPagina[], primeira: boolean): Promise<number> {
   const pageW = doc.internal.pageSize.getWidth()
   const util = pageW - M * 2
@@ -143,7 +144,7 @@ async function desenharDF(doc: jsPDF, params: DFParams, df: DFImpressa, emMilhar
     doc.text(linhasTitulo, M, y)
     y += linhasTitulo.length * 12 * PT * 1.2 + 1
     doc.setFont('helvetica', 'normal')
-    doc.text(notaValores(emMilhares), M, y)
+    doc.text(notaValores(escala), M, y)
     y += 3
     doc.setLineWidth(0.6).setDrawColor(0, 0, 0).line(M, y, pageW - M, y)
     y += 10
@@ -256,9 +257,9 @@ function rodapes(doc: jsPDF, tipos: TipoPagina[]): void {
  * Imprime as DFs escolhidas num PDF só. Com mais de uma, abre com capa e índice
  * e segue a ordem do modelo (BP, DRE, DRA, DMPL, DFC). A DMPL vem pronta em `extras`.
  */
-export async function gerarDFsPdf(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, emMilhares: boolean,
+export async function gerarDFsPdf(params: DFParams, dfs: CalcDFResult[], siglas: Iterable<string>, escala: Escala,
   extras: ExtrasDF = {}): Promise<void> {
-  const lista = montarDFs(params, dfs, siglas, emMilhares, extras)
+  const lista = montarDFs(params, dfs, siglas, escala, extras)
   if (lista.length === 0) return
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const tipos: TipoPagina[] = []
@@ -268,7 +269,7 @@ export async function gerarDFsPdf(params: DFParams, dfs: CalcDFResult[], siglas:
     doc.addPage(); tipos.push('indice')
   }
   const inicios: number[] = []
-  for (const df of lista) inicios.push(await desenharDF(doc, params, df, emMilhares, tipos, !conjunto))
+  for (const df of lista) inicios.push(await desenharDF(doc, params, df, escala, tipos, !conjunto))
   if (conjunto) {
     doc.setPage(2)
     await desenharIndice(doc, params, lista.map((df, i) => ({ nome: df.nome, pagina: inicios[i] })))

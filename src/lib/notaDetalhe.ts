@@ -177,6 +177,8 @@ export interface BlocoDetalhe {
   totalInicial: number
   /** o detalhe não fecha mais com a linha (conta nova com saldo, conta tirada da linha) */
   naoFecha: boolean
+  /** linhas do quadro que o bloco detalha (índices em `quadros`) e o sinal com que entram */
+  origens?: { qi: number; li: number; k: 1 | -1 }[]
 }
 
 const letraDe = (i: number) => {
@@ -204,9 +206,9 @@ export function montarDetalhes(
   // agrupado: a mesma linha sem detalhe em outro subgrupo deixa o bloco sem fechar com a linha mesclada
   const comDetalhe = new Set(detalhes.map(d => chaveAgr(d)))
   const faltaSubgrupo = new Set<string>()
-  const novos = quadros.map(q => ({
+  const novos = quadros.map((q, qi) => ({
     ...q,
-    linhas: q.linhas.map(l => {
+    linhas: q.linhas.map((l, li) => {
       const ld = linhaDetalhavel(q, l)
       const det = ld ? porChave.get(chaveLinha(ld)) : undefined
       if (ld && !det && agrupado && comDetalhe.has(chaveAgr(ld)) && (l.saldoFinal !== 0 || (l.saldoInicial ?? 0) !== 0)) {
@@ -221,9 +223,10 @@ export function montarDetalhes(
       const ch = chaveAgr(ld)
       let b = blocos.find(x => x.chave === ch)
       if (!b) {
-        b = { chave: ch, letra: letraDe(blocos.length), titulo: det.titulo, itens: [], totalFinal: 0, totalInicial: 0, naoFecha: false }
+        b = { chave: ch, letra: letraDe(blocos.length), titulo: det.titulo, itens: [], totalFinal: 0, totalInicial: 0, naoFecha: false, origens: [] }
         blocos.push(b)
       }
+      b.origens!.push({ qi, li, k: k as 1 | -1 })
       for (const it of res.itens) {
         const ex = b.itens.find(x => x.descricao.trim().toLowerCase() === it.descricao.trim().toLowerCase())
         if (ex) { ex.final += k * it.final; ex.inicial += k * it.inicial }

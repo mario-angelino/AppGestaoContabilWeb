@@ -1,12 +1,14 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, VerticalAlign, WidthType, BorderStyle, HeightRule, TableLayoutType } from 'docx'
-import { fmtMoeda, isAtivoSg, periodoLabel, podeAgruparCNC, podeAgruparAP, montarQuadroAgrupado, descComSinal, type NotaQuadro, type QuadroAgrupadoRender, type ModoAgrupamento } from './dfUtils'
+import { fmtMoeda, isAtivoSg, type NotaCampo, periodoLabel, podeAgruparCNC, podeAgruparAP, montarQuadroAgrupado, descComSinal, type NotaQuadro, type QuadroAgrupadoRender, type ModoAgrupamento } from './dfUtils'
 import type { DFParams } from './dfData'
 import type { TipoNota } from './notasExplicativasData'
 import type { NotaInvestExport, InfoDisplayRow, MovDisplayRow, SubnotaExport } from './notasInvestData'
 import type { NotaPlExport, SubnotaPlExport } from './notasPlData'
 import type { TabelaExport } from './mapaImobNota'
+import type { TrechoMapa } from './imobilizado'
+import { emUnidades, deUnidades, type Escala } from './arredondamento'
 import { blocoComoQuadro, type BlocoDetalhe } from './notaDetalhe'
 import { addHeader } from './gerarDFpdf'
 import { buildPageHeader, buildDocxBodyHeader, dataExtenso, cell, downloadBlob } from './gerarDFdocx'
@@ -30,6 +32,13 @@ export interface NotaParaImpressao {
   imob?: (fmt: (v: number) => string) => TabelaExport[]
   /** blocos de detalhe das linhas (Fase 25), impressos depois do quadro */
   detalhes?: BlocoDetalhe[]
+  /** item do BP/DRE da nota de quadro (null no quadro livre): o total do quadro é essa linha */
+  idClassBpDre?: number | null
+  /** campos calculados e sinais: a impressão refaz as linhas calculadas com os valores arredondados */
+  campos?: NotaCampo[]
+  mostrarSinais?: boolean
+  /** mapa do imobilizado (nota 'imobilizado'); `imob` é montado dele depois do arredondamento */
+  imobTrecho?: TrechoMapa
 }
 
 // Quotas e % não passam pelo formatador de moeda/milhares (não são valores em R$).
@@ -450,12 +459,20 @@ function renderQuadroAgrupadoPdf(doc: jsPDF, agrupado: QuadroAgrupadoRender, par
   return y
 }
 
-export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[], emMilhares = false): Promise<void> {
+/** Valor da nota na escala: R$ mil sem casas, reais sem centavos ou com centavos. */
+function fmtNota(escala: Escala): (v: number) => string {
+  return (v: number) => {
+    const reais = deUnidades(emUnidades(v, escala), escala)
+    return escala === 'mil' ? fmtMoeda(reais / 1000, 0) : fmtMoeda(reais, escala === 'centavos' ? 2 : 0)
+  }
+}
+
+export async function gerarNotasPdf(params: DFParams, notas: NotaParaImpressao[], escala: Escala = 'mil'): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
   const margin = 15
   const pageW = doc.internal.pageSize.getWidth()
   const maxWidth = pageW - margin * 2
-  const fmt = (v: number) => fmtMoeda(emMilhares ? v / 1000 : v, emMilhares ? 0 : 2)
+  const fmt = fmtNota(escala)
 
   let first = true
   for (const nota of notas) {
@@ -831,13 +848,13 @@ function quadroAgrupadoToDocx(agrupado: QuadroAgrupadoRender, params: DFParams, 
   return [mainTable, new Paragraph({ text: '' }), miniTable, new Paragraph({ text: '' })]
 }
 
-export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[], emMilhares = false): Promise<void> {
-  const fmt = (v: number) => fmtMoeda(emMilhares ? v / 1000 : v, emMilhares ? 0 : 2)
+export async function gerarNotasDocx(params: DFParams, notas: NotaParaImpressao[], escala: Escala = 'mil'): Promise<void> {
+  const fmt = fmtNota(escala)
   const pageHeader = await buildPageHeader(params)
   const tituloNotas = params.periodo1
     ? `Notas Explicativas às Demonstrações Financeiras dos exercícios findos em ${dataExtenso(params.periodo1.mes, params.periodo1.ano)} e ${dataExtenso(params.periodo2.mes, params.periodo2.ano)}`
     : `Notas Explicativas às Demonstrações Financeiras do exercício findo em ${dataExtenso(params.periodo2.mes, params.periodo2.ano)}`
-  const children: (Paragraph | Table)[] = buildDocxBodyHeader(params, tituloNotas)
+  const children: (Paragraph | Table)[] = buildDocxBodyHeader(params, tituloNotas, escala)
 
   for (const nota of notas) {
     children.push(new Paragraph({ children: [new TextRun({ text: tituloNota(nota), bold: true, size: 24, font: 'Arial' })] }))

@@ -1,4 +1,4 @@
-﻿export type Json =
+export type Json =
   | string
   | number
   | boolean
@@ -1300,6 +1300,7 @@ export type Database = {
           id: number
           id_nota_explicativa_bp_dre: number
           id_nota_wrapper: number
+          ordem: number | null
         }
         ComputedFields: never
         Insert: {
@@ -1307,12 +1308,14 @@ export type Database = {
           id?: number
           id_nota_explicativa_bp_dre: number
           id_nota_wrapper: number
+          ordem?: number | null
         }
         Update: {
           created_at?: string | null
           id?: number
           id_nota_explicativa_bp_dre?: number
           id_nota_wrapper?: number
+          ordem?: number | null
         }
         Relationships: [
           {
@@ -2524,6 +2527,14 @@ export type Database = {
       }
     }
     Functions: {
+      definir_ferramentas_de_teste: {
+        Args: { p_ligar: boolean }
+        Returns: undefined
+      }
+      ferramentas_de_teste_ligadas: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
       fn_dashboard_detalhe: {
         Args: {
           p_ano: number

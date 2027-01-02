@@ -61,9 +61,12 @@ export interface NotaWrapper {
   operandos: NotaWrapperOperando[]
 }
 
+/** Operando de uma linha calculada da DRE: id do item, ou −(id do campo) para outro campo. */
+export interface OperandoCalc { id: number; sinal: number }
+
 export interface GrupoVal {
   subgrupo: SubgrupoVal
-  itens: { id: number; desc_bp_dre: string; saldo: number; isCalculada?: boolean; isIndentado?: boolean }[]
+  itens: { id: number; desc_bp_dre: string; saldo: number; isCalculada?: boolean; isIndentado?: boolean; operandos?: OperandoCalc[] }[]
   subtotal: number
 }
 
@@ -94,7 +97,7 @@ export function isAtivoSg(sg: SubgrupoVal): boolean {
   return d.includes('ativo') || s === 'AC' || s === 'ANC'
 }
 
-type DFItemMapped = { id: number; desc_bp_dre: string; saldo: number; isCalculada?: boolean; isIndentado?: boolean }
+type DFItemMapped = { id: number; desc_bp_dre: string; saldo: number; isCalculada?: boolean; isIndentado?: boolean; operandos?: OperandoCalc[] }
 
 function injetarCamposCalculados(
   items: DFItemMapped[],
@@ -142,7 +145,11 @@ function injetarCamposCalculados(
         }
       }
 
-      result.splice(insertAfter + 1, 0, { id: -(campo.id), desc_bp_dre: campo.nome, saldo, isCalculada: true })
+      // operandos guardados para a impressão refazer a linha com os valores arredondados
+      const operandos: OperandoCalc[] = campo.operandos
+        .filter(op => op.idClassBpDre != null || op.idCampoCalculadoRef != null)
+        .map(op => ({ id: op.idClassBpDre != null ? op.idClassBpDre : -(op.idCampoCalculadoRef as number), sinal: op.sinal }))
+      result.splice(insertAfter + 1, 0, { id: -(campo.id), desc_bp_dre: campo.nome, saldo, isCalculada: true, operandos })
       resolved.add(campo.id)
     }
   }
@@ -306,9 +313,26 @@ export interface NotaQuadroLinha {
   isCalculado?: boolean            // linha de campo calculado (negrito)
   isBlank?: boolean                // linha em branco (separador visual)
   sinalPrefixo?: 1 | -1            // (+)/(−) na frente da conta (quando fl_mostrar_sinais)
+  ordem?: number                   // posição escolhida pelo usuário (quadro comum); o agrupado também segue
   desc_ne: string
   saldoFinal: number
   saldoInicial?: number
+}
+
+/** Chave da linha no mapa de ordem do quadro: `ne:<id_class_ne>` ou `w:<id_wrapper>`. */
+export function chaveOrdemLinha(l: { isWrapper?: boolean; idNotaWrapper?: number; idClassNotaExplicativa?: number }): string | undefined {
+  if (l.isWrapper && l.idNotaWrapper != null) return `w:${l.idNotaWrapper}`
+  if (l.idClassNotaExplicativa != null) return `ne:${l.idClassNotaExplicativa}`
+  return undefined
+}
+
+/** Reordena as linhas pela ordem escolhida (estável: sem posição fica no fim, na ordem de antes). */
+function ordenarLinhas(linhas: NotaQuadroLinha[], ordemLinhas: Map<string, number>): NotaQuadroLinha[] {
+  const pos = (l: NotaQuadroLinha) => { const k = chaveOrdemLinha(l); return k != null ? ordemLinhas.get(k) : undefined }
+  return linhas
+    .map((l, i) => ({ l: { ...l, ordem: pos(l) }, i }))
+    .sort((a, b) => (a.l.ordem ?? Infinity) - (b.l.ordem ?? Infinity) || a.i - b.i)
+    .map(x => x.l)
 }
 
 export interface NotaQuadro {
@@ -489,7 +513,8 @@ export function computeNotaQuadros(
   campos?: NotaCampo[],
   mostrarSinais?: boolean,
   resultadoDreFinal = 0,
-  resultadoDreInicial = 0
+  resultadoDreInicial = 0,
+  ordemLinhas?: Map<string, number>
 ): NotaQuadro[] {
   const idsSet = new Set(classNotaExplicativaIds)
   const saldoFinalMap = somarPorSubgrupoNota(idsSet, planoItensFinal, bItemsFinal, allowedBpDreId)
@@ -577,6 +602,11 @@ export function computeNotaQuadros(
   }
 
   quadros.sort((a, b) => a.subgrupo.sigla_subgrupo.localeCompare(b.subgrupo.sigla_subgrupo))
+
+  // ordem escolhida pelo usuário (antes dos campos calculados, que se posicionam após seus operandos)
+  if (ordemLinhas && ordemLinhas.size > 0) {
+    for (const q of quadros) q.linhas = ordenarLinhas(q.linhas, ordemLinhas)
+  }
 
   if (campos && campos.length > 0) {
     for (const q of quadros) {
@@ -795,7 +825,11 @@ export function montarQuadroAgrupado(quadros: NotaQuadro[], modo: 'cnc' | 'ap'):
       }
     }
   }
+  // com ordem escolhida, a linha que só existe no 2º subgrupo vai para a sua posição (não para o fim)
   const linhas = ordem.map(k => map.get(k)!)
+    .map((l, i) => ({ l, i }))
+    .sort((a, b) => (a.l.ordem ?? Infinity) - (b.l.ordem ?? Infinity) || a.i - b.i)
+    .map(x => x.l)
   const totalFinal = linhas.reduce((a, l) => a + l.saldoFinal, 0)
   const totalInicial = hasInicial ? linhas.reduce((a, l) => a + (l.saldoInicial ?? 0), 0) : undefined
 

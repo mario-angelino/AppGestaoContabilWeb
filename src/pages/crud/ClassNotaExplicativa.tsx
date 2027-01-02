@@ -204,7 +204,8 @@ export default function ClassNotaExplicativa(): JSX.Element {
 
       {/* Seção Wrappers */}
       {showWrappers && (
-        <div className="mt-8">
+        // mesmas margens laterais da lista acima (o CrudTable usa o PAGINA, com p-8)
+        <div className="px-8 pb-8">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-base font-semibold text-indigo-800 flex items-center gap-2">
               <Layers size={16} />

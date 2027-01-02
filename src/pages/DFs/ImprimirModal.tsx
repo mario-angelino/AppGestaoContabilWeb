@@ -6,6 +6,9 @@ import { gerarDFsPdf } from '../../lib/gerarDFpdf'
 import { gerarDFsDocx } from '../../lib/gerarDFdocx'
 import type { DMPLResult } from '../../lib/dmpl'
 import type { DFCResult } from '../../lib/dfc'
+import type { Divergencia, Escala } from '../../lib/arredondamento'
+import { prepararDFs } from '../../lib/integridadeImpressao'
+import { OpcoesEscala, RelatorioDivergencias } from './IntegridadeImpressao'
 
 interface ImprimirModalProps {
   params: DFParams
@@ -37,10 +40,12 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, d
   const esperandoDmpl = selecionados.has('DMPL') && !dmpl
   const esperandoDfc = selecionados.has('DFC') && !dfc
   const [formato, setFormato] = useState<'pdf' | 'docx'>('pdf')
-  const [emMilhares, setEmMilhares] = useState(true)  // o modelo usa milhares de reais
+  const [escala, setEscala] = useState<Escala>('mil')  // o modelo usa milhares de reais
+  const [divergencias, setDivergencias] = useState<Divergencia[]>([])
   const [gerando, setGerando] = useState(false)
 
   function toggle(tipo: TipoDF) {
+    setDivergencias([])
     setSelecionados(prev => {
       const next = new Set(prev)
       if (next.has(tipo)) next.delete(tipo)
@@ -51,13 +56,19 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, d
 
   async function handleImprimir() {
     setGerando(true)
+    setDivergencias([])
     try {
       // colunas: período mais antigo primeiro
-      const dfs = params.periodo1 && dfInicial ? [dfInicial, dfFinal] : [dfFinal]
+      const comInicial = !!(params.periodo1 && dfInicial)
+      const dfs = comInicial ? [dfInicial!, dfFinal] : [dfFinal]
+      const pers = comInicial ? [params.periodo1!, params.periodo2] : [params.periodo2]
+      // arredondamento único + conferência de todas as DFs (impressas ou não); divergência bloqueia
+      const { divergencias: divs, ajustadas } = prepararDFs(escala, dfs, pers, dmpl, dfc)
+      if (!ajustadas) { setDivergencias(divs); return }
       // mais de uma DF: um arquivo só, com capa e índice
-      const extras = { dmpl, dfc }
-      if (formato === 'pdf') await gerarDFsPdf(params, dfs, selecionados, emMilhares, extras)
-      else await gerarDFsDocx(params, dfs, selecionados, emMilhares, extras)
+      const extras = { dmpl: ajustadas.dmpl, dfc: ajustadas.dfc }
+      if (formato === 'pdf') await gerarDFsPdf(params, ajustadas.dfs, selecionados, escala, extras)
+      else await gerarDFsDocx(params, ajustadas.dfs, selecionados, escala, extras)
       onClose()
     } finally {
       setGerando(false)
@@ -66,7 +77,7 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, d
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4">
+      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg mx-4">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <h3 className="font-semibold text-gray-800">Imprimir demonstrações</h3>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
@@ -123,17 +134,11 @@ export default function ImprimirModal({ params, dfFinal, dfInicial, tipoAtual, d
                 <input type="radio" name="formato" checked={formato === 'docx'} onChange={() => setFormato('docx')} className="w-4 h-4 text-blue-600 focus:ring-blue-500" />
                 Word (.docx)
               </label>
-              <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={emMilhares}
-                  onChange={e => setEmMilhares(e.target.checked)}
-                  className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
-                />
-                Valores em R$ mil
-              </label>
+              <OpcoesEscala escala={escala} onChange={e => { setEscala(e); setDivergencias([]) }} />
             </div>
           </div>
+
+          <RelatorioDivergencias divergencias={divergencias} />
         </div>
 
         <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-3">

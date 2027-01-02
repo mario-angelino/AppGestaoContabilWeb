@@ -78,9 +78,9 @@ Na primeira vez, para a produção: `npx supabase login` e
 
 ## Fila
 
-### 0001_inicial.sql   [ PENDENTE ]
+### 0001_inicial.sql   [ APLICADO ]
 Arquivo: supabase/migrations/0001_inicial.sql
-Banco: homologação [ ]  produção [ ]
+Banco: homologação [x]  produção [x]
 O que muda: recria a estrutura atual da produção (51 tabelas, funções, views, gatilhos, RLS, políticas e permissões) num banco vazio. Na produção já existe: é só marcada como aplicada, com `npx supabase@2.117.0 migration repair --status applied 0001 --linked`.
 Reversão: na homologação, recriar o projeto. Na produção, não se aplica (não muda nada lá).
 
@@ -2523,9 +2523,9 @@ comment on column public.grupo_empresarial.formatos_balancete is 'Formatos do mo
 comment on column public.class_indicador.nivel is '1 = papel do item de BP/DRE (class_bp_dre); 2 = marcação da conta (plano_contas_itens)';
 ```
 
-### 0002_ferramentas_de_teste_por_ambiente.sql   [ PENDENTE ]
+### 0002_ferramentas_de_teste_por_ambiente.sql   [ APLICADO ]
 Arquivo: supabase/migrations/0002_ferramentas_de_teste_por_ambiente.sql
-Banco: homologação [ ]  produção [ ]
+Banco: homologação [x]  produção [x]
 O que muda: cria a chave do banco que liga as ferramentas de teste (ligada na homologação, desligada na produção).
 Reversão: `drop function public.ferramentas_de_teste_ligadas(), public.definir_ferramentas_de_teste(boolean), privado.exigir_ferramentas_de_teste(); drop table privado.ambiente; drop schema privado;`
 
@@ -2594,4 +2594,26 @@ as $$
 $$;
 revoke execute on function public.ferramentas_de_teste_ligadas() from public, anon, authenticated;
 grant execute on function public.ferramentas_de_teste_ligadas() to authenticated;
+```
+
+### 0003_ordem_dos_wrappers_na_nota.sql   [ PENDENTE ]
+Arquivo: supabase/migrations/0003_ordem_dos_wrappers_na_nota.sql
+Banco: homologação [x]  produção [ ]
+O que muda: acrescenta a coluna `ordem` aos wrappers da nota, para escolher a ordem das linhas do quadro.
+Reversão: `alter table public.nota_explicativa_bp_dre_wrappers drop column ordem;`
+
+```sql
+-- 0003 — Ordem dos wrappers nas linhas do quadro da nota explicativa.
+--
+-- O usuário passa a escolher a ordem das linhas do quadro (class_ne direta ou wrapper).
+-- As class_ne da nota já têm `ordem` (nota_explicativa_bp_dre_itens.ordem); os wrappers
+-- ganham a mesma coluna. As duas colunas formam uma ordem só: 1, 2, 3… entre class_ne e
+-- wrappers da mesma nota. Sem ordem gravada (null), o quadro sai na ordem de antes.
+-- Nenhuma política nova: as de nota_explicativa_bp_dre_wrappers já cobrem a coluna.
+--
+-- Este arquivo não é executado por nenhum agente, build ou automação. Quem aplica é o Mario:
+-- `npm run migrar:homologacao` e, depois de testada, `npm run migrar:producao`.
+
+alter table public.nota_explicativa_bp_dre_wrappers
+  add column if not exists ordem integer;
 ```

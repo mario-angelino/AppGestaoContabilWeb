@@ -1,19 +1,19 @@
 import { useState, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Save, Plus, Pencil, X, Copy, Building2, Trash2, Printer, AlertTriangle, ChevronUp, ChevronDown } from 'lucide-react'
-import { computeNotaQuadros, computeQuadroLivre, calcularDF, podeAgruparCNC, podeAgruparAP, montarQuadroAgrupado, MESES, type PlanoItem, type BpDreSubgrupoLink, type NotaWrapper, type NotaCampo, type NotaCampoOperando, type LinhaLivre, type ModoAgrupamento } from '../../lib/dfUtils'
+import { chaveOrdemLinha, computeNotaQuadros, computeQuadroLivre, calcularDF, podeAgruparCNC, podeAgruparAP, montarQuadroAgrupado, MESES, type PlanoItem, type BpDreSubgrupoLink, type NotaWrapper, type NotaCampo, type NotaCampoOperando, type LinhaLivre, type ModoAgrupamento } from '../../lib/dfUtils'
 import { fetchLinks, type DFParams, type BalanceteItem } from '../../lib/dfData'
 import {
   fetchNotasExplicativasBpDre, fetchNotaItens, fetchClassNotasExplicativas, fetchClassBpDres,
-  saveNotaCampos, saveModoAgrupamento, saveMostrarSinais, upsertNotaExplicativaBpDre, criarNotaTexto, criarNotaEspecial, setNotaItens,
+  saveNotaCampos, saveModoAgrupamento, saveMostrarSinais, upsertNotaExplicativaBpDre, criarNotaTexto, criarNotaEspecial,
   fetchPeriodosDisponiveis, clonarNotaParaPeriodo, fetchEmpresasAtivas, excluirNotaExplicativaBpDre, criarNotaQuadroLivre,
-  fetchNotaWrappers, fetchWrappersSelecionados, fetchWrappersSelecionadosBatch, setWrappersSelecionados,
+  fetchNotaWrappers, fetchWrappersSelecionados, fetchWrappersSelecionadosBatch, setLinhasQuadro, mapaOrdemQuadro,
   fetchNotaCampos, fetchNotaCamposByNotas, addNotaCampo, updateNotaCampo, removeNotaCampo, setNotaCampoOperandos,
   fetchNotaBpDreItens,
   fetchLinhasQuadroLivre, fetchLinhasQuadroLivreByNotas, setLinhasQuadroLivre,
   TIPOS_ESPECIAIS,
   type TipoNotaEspecial,
-  type NotaExplicativaBpDre, type NotaExplicativaBpDreItem, type ClassNotaExplicativaOpt, type ClassBpDreOpt,
+  type NotaExplicativaBpDre, type NotaExplicativaBpDreItem, type LinhaOrdemQuadro, type ClassNotaExplicativaOpt, type ClassBpDreOpt,
 } from '../../lib/notasExplicativasData'
 import { type NotaParaImpressao } from '../../lib/gerarNotasExport'
 import NotaQuadroView, { ResumoAtivoPassivo } from './NotaQuadroView'
@@ -159,6 +159,16 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
   const tiposEspeciaisDisponiveis = (Object.entries(TIPOS_ESPECIAIS) as [TipoNotaEspecial, string][])
     .filter(([tipo]) => !notas.some(n => n.tipo === tipo))
 
+  // ordem escolhida das linhas do quadro comum (class_ne + wrappers), por nota
+  const ordemPorNota = new Map<number, Map<string, number>>()
+  for (const id of idsNota) {
+    const m = mapaOrdemQuadro(
+      itens.filter(i => i.id_nota_explicativa_bp_dre === id),
+      wrapperSelBatch.filter(w => w.id_nota_explicativa_bp_dre === id),
+    )
+    if (m.size > 0) ordemPorNota.set(id, m)
+  }
+
   const itensPorNota = new Map<number, number[]>()
   for (const item of itens) {
     if (!itensPorNota.has(item.id_nota_explicativa_bp_dre)) itensPorNota.set(item.id_nota_explicativa_bp_dre, [])
@@ -207,6 +217,7 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
           nota.fl_mostrar_sinais,
           resultadoDreFinal,
           resultadoDreInicial,
+          ordemPorNota.get(nota.id),
         )
       : []
     const modoNota: ModoAgrupamento = nota.fl_agrupar ? 'cnc' : nota.fl_agrupar_ap ? 'ap' : 'nenhum'
@@ -225,6 +236,9 @@ function NotasContent({ resultado }: { resultado: Resultado }) {
       textoDepois: nota.texto_depois ?? '',
       quadros: det.quadros,
       modoAgrupamento: modoNota,
+      idClassBpDre: nota.id_class_bp_dre,
+      campos: camposPorNota.get(nota.id) ?? [],
+      mostrarSinais: nota.fl_mostrar_sinais,
     }
   })
 
@@ -1031,8 +1045,17 @@ function NotaCard({
     setDirty(true)
   }
 
+  const wrappersSelecionadosInitIds = useMemo(() => wrappersSelecionadosInit.map(w => w.id_nota_wrapper), [wrappersSelecionadosInit])
   const [selecionadosWrapper, setSelecionadosWrapper] = useState<Set<number> | null>(null)
-  const wrappersSelecionados: Set<number> = selecionadosWrapper ?? new Set(wrappersSelecionadosInit)
+  const wrappersSelecionados: Set<number> = selecionadosWrapper ?? new Set(wrappersSelecionadosInitIds)
+
+  // Ordem das linhas do quadro comum (class_ne diretas + wrappers): a gravada, ou a editada aqui
+  const ordemSalva = useMemo<LinhaOrdemQuadro[]>(() =>
+    [...mapaOrdemQuadro(itensVinculados, wrappersSelecionadosInit).entries()]
+      .sort((a, b) => a[1] - b[1])
+      .map(([k]) => ({ tipo: k.startsWith('w:') ? 'w' as const : 'ne' as const, id: Number(k.slice(k.indexOf(':') + 1)) })),
+    [itensVinculados, wrappersSelecionadosInit])
+  const [ordemQuadro, setOrdemQuadro] = useState<LinhaOrdemQuadro[] | null>(null)
 
   function toggleItem(id: number) {
     setSelecionados(prev => {
@@ -1046,7 +1069,7 @@ function NotaCard({
 
   function toggleWrapper(id: number) {
     setSelecionadosWrapper(prev => {
-      const base = prev ?? new Set(wrappersSelecionadosInit)
+      const base = prev ?? new Set(wrappersSelecionadosInitIds)
       const next = new Set(base)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -1081,8 +1104,7 @@ function NotaCard({
         if (isQuadroLivre) {
           promises.push(setLinhasQuadroLivre(nota.id, linhasLivre))
         } else {
-          promises.push(setNotaItens(nota.id, Array.from(selecionados)))
-          promises.push(setWrappersSelecionados(nota.id, Array.from(wrappersSelecionados)))
+          promises.push(setLinhasQuadro(nota.id, linhasQuadro))
         }
       }
       await Promise.all(promises)
@@ -1113,6 +1135,44 @@ function NotaCard({
   const nomesNe = useMemo(() => new Map(classNotas.map(c => [c.id, c.desc_ne])), [classNotas])
   const nomesBp = useMemo(() => new Map(classBpDres.map(c => [c.id, c.desc_bp_dre])), [classBpDres])
 
+  // Lista de ordem: a gravada/editada; depois as linhas na ordem em que o quadro já sai; depois
+  // as selecionadas ainda sem linha (sem saldo). Só o que está marcado entra.
+  const linhasQuadro: LinhaOrdemQuadro[] = (() => {
+    if (!isQuadro || isQuadroLivre) return []
+    const vistos = new Set<string>()
+    const out: LinhaOrdemQuadro[] = []
+    const push = (l: LinhaOrdemQuadro) => {
+      const k = `${l.tipo}:${l.id}`
+      if (vistos.has(k)) return
+      if (!(l.tipo === 'ne' ? selecionados.has(l.id) : wrappersSelecionados.has(l.id))) return
+      vistos.add(k); out.push(l)
+    }
+    for (const l of (ordemQuadro ?? ordemSalva)) push(l)
+    const padrao = computeNotaQuadros(
+      Array.from(selecionados), planoItensFinal, bItemsFinal, planoItensInicial, bItemsInicial,
+      allowedSubgrupoIds, wrappersSelecionadosFiltrados, nota.id_class_bp_dre ?? undefined,
+    )
+    for (const q of padrao) for (const ln of q.linhas) {
+      const k = chaveOrdemLinha(ln)
+      if (k) push({ tipo: k.startsWith('w:') ? 'w' : 'ne', id: Number(k.slice(k.indexOf(':') + 1)) })
+    }
+    for (const id of wrappersSelecionados) push({ tipo: 'w', id })
+    for (const id of selecionados) push({ tipo: 'ne', id })
+    return out
+  })()
+  // sem ordem gravada nem mexida, o quadro sai como sempre saiu
+  const mapaOrdemEditor = ordemQuadro || ordemSalva.length > 0
+    ? new Map(linhasQuadro.map((l, i) => [`${l.tipo}:${l.id}`, i + 1]))
+    : undefined
+  function moveLinhaQuadro(index: number, dir: -1 | 1) {
+    const arr = [...linhasQuadro]
+    const j = index + dir
+    if (j < 0 || j >= arr.length) return
+    const tmp = arr[index]; arr[index] = arr[j]; arr[j] = tmp
+    setOrdemQuadro(arr)
+    setDirty(true)
+  }
+
   const quadrosBase = isQuadroLivre
     ? computeQuadroLivre(
         linhasLivre,
@@ -1140,6 +1200,7 @@ function NotaCard({
       mostrarSinais,
       resultadoDreFinal,
       resultadoDreInicial,
+      mapaOrdemEditor,
     ) : []
 
   const podeCnc = isQuadro && podeAgruparCNC(quadrosBase)
@@ -1295,6 +1356,29 @@ function NotaCard({
               )}
             </div>
           </div>
+
+          {/* Ordem das linhas do quadro comum (class_ne diretas e wrappers) */}
+          {!isQuadroLivre && linhasQuadro.length > 1 && (
+            <div>
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Ordem das linhas</p>
+              <div className="border border-gray-100 rounded-lg divide-y divide-gray-50 max-h-64 overflow-y-auto">
+                {linhasQuadro.map((l, i) => {
+                  const desc = l.tipo === 'w'
+                    ? (wrappers.find(v => v.id === l.id)?.descricao ?? String(l.id))
+                    : (classNotas.find(c => c.id === l.id)?.desc_ne ?? String(l.id))
+                  return (
+                    <div key={`${l.tipo}-${l.id}`} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                      <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${l.tipo === 'w' ? 'bg-indigo-50 text-indigo-600' : 'bg-gray-100 text-gray-500'}`}>{l.tipo === 'w' ? 'Wrapper' : 'NE'}</span>
+                      <span className="flex-1 text-gray-700 truncate">{desc}</span>
+                      <button onClick={() => moveLinhaQuadro(i, -1)} disabled={i === 0} className="text-gray-400 hover:text-gray-700 disabled:opacity-30 p-0.5" title="Subir" aria-label={`Subir ${desc}`}><ChevronUp size={15} /></button>
+                      <button onClick={() => moveLinhaQuadro(i, 1)} disabled={i === linhasQuadro.length - 1} className="text-gray-400 hover:text-gray-700 disabled:opacity-30 p-0.5" title="Descer" aria-label={`Descer ${desc}`}><ChevronDown size={15} /></button>
+                    </div>
+                  )
+                })}
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1">Vale para todos os quadros da nota (circulante e não circulante) e para o agrupado. Os campos calculados continuam logo após suas contas. Clique em Salvar para gravar.</p>
+            </div>
+          )}
 
           {/* Linhas de BP/DRE (só no quadro livre) */}
           {isQuadroLivre && (

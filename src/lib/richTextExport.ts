@@ -1,6 +1,7 @@
 import type jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { Paragraph, TextRun, Table, TableRow, TableCell, AlignmentType, WidthType, ShadingType } from 'docx'
+import { corDoElemento } from './corTexto'
 
 type Align = 'left' | 'center' | 'right' | 'justify'
 
@@ -29,20 +30,32 @@ function ensureSpace(doc: jsPDF, cursor: PdfCursor, needed: number, marginTop: n
   }
 }
 
-interface PdfRun { text: string; bold: boolean; italic: boolean }
+interface PdfRun { text: string; bold: boolean; italic: boolean; cor?: string }
 
-/** Trechos de texto do parágrafo com o negrito/itálico de cada um (<strong>/<b>, <em>/<i>). */
-function pdfRuns(node: Node, bold: boolean, italic: boolean, out: PdfRun[]): PdfRun[] {
+/** Trechos de texto do parágrafo com o negrito/itálico/cor de cada um (<strong>/<b>, <em>/<i>, span com cor). */
+function pdfRuns(node: Node, bold: boolean, italic: boolean, out: PdfRun[], cor?: string): PdfRun[] {
   for (const child of Array.from(node.childNodes)) {
     if (child.nodeType === Node.TEXT_NODE) {
-      if (child.textContent) out.push({ text: child.textContent, bold, italic })
+      if (child.textContent) out.push({ text: child.textContent, bold, italic, cor })
     } else if (child.nodeType === Node.ELEMENT_NODE) {
-      const tag = (child as Element).tagName.toLowerCase()
-      if (tag === 'br') { out.push({ text: '\n', bold, italic }); continue }
-      pdfRuns(child, bold || tag === 'strong' || tag === 'b', italic || tag === 'em' || tag === 'i', out)
+      const el = child as Element
+      const tag = el.tagName.toLowerCase()
+      if (tag === 'br') { out.push({ text: '\n', bold, italic, cor }); continue }
+      pdfRuns(el, bold || tag === 'strong' || tag === 'b', italic || tag === 'em' || tag === 'i', out, corDoElemento(el) ?? cor)
     }
   }
   return out
+}
+
+const COR_PADRAO: [number, number, number] = [30, 30, 30]
+const rgbDe = (hex?: string): [number, number, number] =>
+  hex ? [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number] : COR_PADRAO
+
+/** Cor da célula da tabela, se todo o texto dela estiver numa mesma cor. */
+function corUnicaDe(el: Element): string | undefined {
+  const runs = pdfRuns(el, false, false, []).filter(r => r.text.trim())
+  const cor = runs[0]?.cor
+  return cor && runs.every(r => r.cor === cor) ? cor : undefined
 }
 
 const fonteDe = (r: { bold: boolean; italic: boolean }) =>
@@ -62,7 +75,7 @@ function renderPdfParagraph(doc: jsPDF, el: Element, cursor: PdfCursor, x: numbe
   doc.setTextColor(30, 30, 30)
 
   // palavras com a fonte de cada trecho; quebra de linha medindo cada palavra na sua fonte
-  type Palavra = { text: string; font: string; w: number; espaco: number }
+  type Palavra = { text: string; font: string; w: number; espaco: number; cor?: string }
   const runs = pdfRuns(el, isHeading, false, prefix ? [{ text: prefix, bold: isHeading, italic: false }] : [])
   const linhas: Palavra[][] = [[]]
   let pendenteEspaco = false
@@ -81,12 +94,12 @@ function renderPdfParagraph(doc: jsPDF, el: Element, cursor: PdfCursor, x: numbe
       const ant = linha[linha.length - 1]
       if (ant && !pendenteEspaco) {
         // mesma palavra com fonte trocada no meio (ex.: <b>Nota</b>s): cola na anterior
-        linha.push({ text: parte, font, w, espaco: 0 })
+        linha.push({ text: parte, font, w, espaco: 0, cor: r.cor })
       } else {
         const largura = linha.reduce((s, p) => s + p.espaco + p.w, 0)
         const esp = linha.length ? espaco : 0
-        if (linha.length && largura + esp + w > maxWidth) linhas.push([{ text: parte, font, w, espaco: 0 }])
-        else linha.push({ text: parte, font, w, espaco: esp })
+        if (linha.length && largura + esp + w > maxWidth) linhas.push([{ text: parte, font, w, espaco: 0, cor: r.cor }])
+        else linha.push({ text: parte, font, w, espaco: esp, cor: r.cor })
       }
       pendenteEspaco = false
     }
@@ -100,17 +113,19 @@ function renderPdfParagraph(doc: jsPDF, el: Element, cursor: PdfCursor, x: numbe
     for (const p of linha) {
       lx += p.espaco
       doc.setFont('helvetica', p.font)
+      doc.setTextColor(...rgbDe(p.cor))
       doc.text(p.text, lx, cursor.y)
       lx += p.w
     }
     cursor.y += lineHeight
   }
   doc.setFont('helvetica', 'normal')
+  doc.setTextColor(...COR_PADRAO)
   cursor.y += 1.5
 }
 
 function renderPdfTable(doc: jsPDF, table: Element, cursor: PdfCursor, x: number, maxWidth: number, marginTop: number): void {
-  type CellDef = { content: string; colSpan?: number; rowSpan?: number; styles: { halign: Align; fontStyle: 'bold' | 'normal' } }
+  type CellDef = { content: string; colSpan?: number; rowSpan?: number; styles: { halign: Align; fontStyle: 'bold' | 'normal'; textColor?: [number, number, number] } }
   const trs = Array.from(table.querySelectorAll('tr'))
   let head: CellDef[][] | undefined
   const body: CellDef[][] = []
@@ -121,11 +136,12 @@ function renderPdfTable(doc: jsPDF, table: Element, cursor: PdfCursor, x: number
     const isHeaderRow = cells.every(c => c.tagName.toLowerCase() === 'th')
     const row: CellDef[] = cells.map(c => {
       const align = alignFromStyle(c)
+      const cor = corUnicaDe(c)
       return {
         content: (c.textContent ?? '').trim(),
         colSpan: Number(c.getAttribute('colspan')) || undefined,
         rowSpan: Number(c.getAttribute('rowspan')) || undefined,
-        styles: { halign: align === 'justify' ? 'left' : align, fontStyle: isHeaderRow ? 'bold' : 'normal' },
+        styles: { halign: align === 'justify' ? 'left' : align, fontStyle: isHeaderRow ? 'bold' : 'normal', ...(cor ? { textColor: rgbDe(cor) } : {}) },
       }
     })
     if (isHeaderRow && !head) head = [row]
@@ -178,7 +194,7 @@ export function addHtmlToPdf(doc: jsPDF, html: string, x: number, maxWidth: numb
 
 // ── DOCX ─────────────────────────────────────────────────────────────────
 
-interface Marks { bold?: boolean; italics?: boolean; strike?: boolean }
+interface Marks { bold?: boolean; italics?: boolean; strike?: boolean; color?: string }
 
 function alignType(el: Element): typeof AlignmentType[keyof typeof AlignmentType] | undefined {
   switch (alignFromStyle(el)) {
@@ -207,6 +223,8 @@ function inlineRuns(node: Node, marks: Marks, size: number): TextRun[] {
       if (tag === 'strong' || tag === 'b') nextMarks.bold = true
       if (tag === 'em' || tag === 'i') nextMarks.italics = true
       if (tag === 's' || tag === 'strike' || tag === 'del') nextMarks.strike = true
+      const cor = corDoElemento(el)
+      if (cor) nextMarks.color = cor.slice(1)
       runs.push(...inlineRuns(el, nextMarks, size))
     }
   })

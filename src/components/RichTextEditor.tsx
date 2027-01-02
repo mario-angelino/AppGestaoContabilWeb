@@ -6,7 +6,8 @@ import TableHeader from '@tiptap/extension-table-header'
 import TableCell from '@tiptap/extension-table-cell'
 import TextAlign from '@tiptap/extension-text-align'
 import { useEffect } from 'react'
-import { Trash2, AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic } from 'lucide-react'
+import { Trash2, AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic, RemoveFormatting } from 'lucide-react'
+import { CorTexto, CORES_TEXTO } from '../lib/corTexto'
 
 interface RichTextEditorProps {
   value: string
@@ -24,6 +25,7 @@ export default function RichTextEditor({ value, onChange, editable = true, place
       TableHeader,
       TableCell,
       TextAlign.configure({ types: ['heading', 'paragraph', 'tableCell', 'tableHeader'] }),
+      CorTexto,
     ],
     content: value,
     editable,
@@ -71,7 +73,7 @@ export default function RichTextEditor({ value, onChange, editable = true, place
 
   return (
     <div className="border border-gray-300 rounded-lg bg-white focus-within:ring-2 focus-within:ring-blue-500">
-      <div className="flex items-center gap-1 border-b border-gray-200 px-2 py-1">
+      <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-2 py-1">
         <button
           type="button"
           onClick={() => editor.chain().focus().toggleBold().run()}
@@ -89,6 +91,36 @@ export default function RichTextEditor({ value, onChange, editable = true, place
           aria-pressed={editor.isActive('italic')}
         >
           <Italic size={14} />
+        </button>
+        <span className="w-px h-4 bg-gray-200 mx-1" />
+        {CORES_TEXTO.map(({ hex, nome }) => {
+          const ativa = editor.isActive('corTexto', { cor: hex })
+          return (
+            <button
+              key={hex}
+              type="button"
+              onClick={() => editor.chain().focus().setCorTexto(hex).run()}
+              className={`p-1.5 rounded hover:bg-gray-100 transition-colors ${ativa ? 'bg-gray-100' : ''}`}
+              title={`Texto em ${nome.toLowerCase()}`}
+              aria-label={`Texto em ${nome.toLowerCase()}`}
+              aria-pressed={ativa}
+            >
+              <span
+                className={`block w-3.5 h-3.5 rounded-full ${ativa ? 'ring-2 ring-offset-1 ring-gray-400' : ''}`}
+                style={{ backgroundColor: hex }}
+              />
+            </button>
+          )
+        })}
+        <button
+          type="button"
+          onClick={() => editor.chain().focus().unsetCorTexto().run()}
+          disabled={!editor.isActive('corTexto')}
+          className="p-1.5 rounded text-gray-600 hover:text-gray-900 hover:bg-gray-100 transition-colors disabled:opacity-40 disabled:hover:bg-transparent"
+          title="Tirar a cor (volta ao preto)"
+          aria-label="Tirar a cor do texto"
+        >
+          <RemoveFormatting size={14} />
         </button>
         <span className="w-px h-4 bg-gray-200 mx-1" />
         {alinhamentos.map(({ value, label, Icon }) => (

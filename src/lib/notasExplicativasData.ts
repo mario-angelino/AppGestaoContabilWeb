@@ -34,7 +34,14 @@ export interface NotaExplicativaBpDreItem {
   id: number
   id_nota_explicativa_bp_dre: number
   id_class_nota_explicativa: number
+  ordem: number | null
   class_nota_explicativa: { id: number; desc_ne: string } | null
+}
+
+/** Linha do quadro comum na ordem escolhida: class_ne direta ou wrapper. */
+export interface LinhaOrdemQuadro {
+  tipo: 'ne' | 'w'
+  id: number // id_class_nota_explicativa (ne) ou id_nota_wrapper (w)
 }
 
 export interface ClassNotaExplicativaOpt {
@@ -79,7 +86,7 @@ export async function fetchNotaItens(idsNota: number[]): Promise<NotaExplicativa
   if (idsNota.length === 0) return []
   const { data, error } = await supabase
     .from('nota_explicativa_bp_dre_itens')
-    .select('id, id_nota_explicativa_bp_dre, id_class_nota_explicativa, class_nota_explicativa(id, desc_ne)')
+    .select('id, id_nota_explicativa_bp_dre, id_class_nota_explicativa, ordem, class_nota_explicativa(id, desc_ne)')
     .in('id_nota_explicativa_bp_dre', idsNota)
   if (error) throw error
   return data as unknown as NotaExplicativaBpDreItem[]
@@ -444,7 +451,7 @@ export async function clonarNotaParaPeriodo(idNota: number, anoDestino: number, 
 
   const { data: itens, error: e4 } = await supabase
     .from('nota_explicativa_bp_dre_itens')
-    .select('id_class_nota_explicativa')
+    .select('id_class_nota_explicativa, ordem')
     .eq('id_nota_explicativa_bp_dre', idNota)
   if (e4) throw e4
 
@@ -452,6 +459,7 @@ export async function clonarNotaParaPeriodo(idNota: number, anoDestino: number, 
     const rows = itens.map(i => ({
       id_nota_explicativa_bp_dre: nova.id,
       id_class_nota_explicativa: i.id_class_nota_explicativa,
+      ordem: i.ordem,
     }))
     const { error: e5 } = await supabase.from('nota_explicativa_bp_dre_itens').insert(rows)
     if (e5) throw e5
@@ -465,14 +473,15 @@ export async function clonarNotaParaPeriodo(idNota: number, anoDestino: number, 
 
   const { data: wrappers, error: e6 } = await supabase
     .from('nota_explicativa_bp_dre_wrappers')
-    .select('id_nota_wrapper')
+    .select('id_nota_wrapper, ordem')
     .eq('id_nota_explicativa_bp_dre', idNota)
   if (e6) throw e6
 
   if (wrappers.length > 0) {
-    const wrapperRows = wrappers.map((w: { id_nota_wrapper: number }) => ({
+    const wrapperRows = wrappers.map((w: { id_nota_wrapper: number; ordem: number | null }) => ({
       id_nota_explicativa_bp_dre: nova.id,
       id_nota_wrapper: w.id_nota_wrapper,
+      ordem: w.ordem,
     }))
     const { error: e7 } = await supabase.from('nota_explicativa_bp_dre_wrappers').insert(wrapperRows)
     if (e7) throw e7
@@ -535,27 +544,58 @@ export async function fetchNotaWrappers(idGrupo: number): Promise<NotaWrapper[]>
   }))
 }
 
-/** IDs de wrappers selecionados em uma capa de nota. */
-export async function fetchWrappersSelecionados(idNota: number): Promise<number[]> {
+/** Wrappers selecionados em uma capa de nota, com a posição de cada um no quadro. */
+export async function fetchWrappersSelecionados(idNota: number): Promise<{ id_nota_wrapper: number; ordem: number | null }[]> {
   const { data, error } = await supabase
     .from('nota_explicativa_bp_dre_wrappers')
-    .select('id_nota_wrapper')
+    .select('id_nota_wrapper, ordem')
     .eq('id_nota_explicativa_bp_dre', idNota)
   if (error) throw error
-  return (data as { id_nota_wrapper: number }[]).map(r => r.id_nota_wrapper)
+  return data as { id_nota_wrapper: number; ordem: number | null }[]
 }
 
 /** Wrappers selecionados para múltiplas capas de uma vez (usado na montagem de impressão). */
 export async function fetchWrappersSelecionadosBatch(
   idsNota: number[]
-): Promise<{ id_nota_explicativa_bp_dre: number; id_nota_wrapper: number }[]> {
+): Promise<{ id_nota_explicativa_bp_dre: number; id_nota_wrapper: number; ordem: number | null }[]> {
   if (idsNota.length === 0) return []
   const { data, error } = await supabase
     .from('nota_explicativa_bp_dre_wrappers')
-    .select('id_nota_explicativa_bp_dre, id_nota_wrapper')
+    .select('id_nota_explicativa_bp_dre, id_nota_wrapper, ordem')
     .in('id_nota_explicativa_bp_dre', idsNota)
   if (error) throw error
-  return data as { id_nota_explicativa_bp_dre: number; id_nota_wrapper: number }[]
+  return data as { id_nota_explicativa_bp_dre: number; id_nota_wrapper: number; ordem: number | null }[]
+}
+
+/**
+ * Mapa de ordem das linhas do quadro comum (`ne:<id>` / `w:<id>` → posição), a partir das
+ * posições gravadas nas class_ne e nos wrappers da nota. Vazio quando nada tem posição.
+ */
+export function mapaOrdemQuadro(
+  itens: { id_class_nota_explicativa: number; ordem: number | null }[],
+  wrappers: { id_nota_wrapper: number; ordem: number | null }[],
+): Map<string, number> {
+  const m = new Map<string, number>()
+  for (const i of itens) if (i.ordem != null) m.set(`ne:${i.id_class_nota_explicativa}`, i.ordem)
+  for (const w of wrappers) if (w.ordem != null) m.set(`w:${w.id_nota_wrapper}`, w.ordem)
+  return m
+}
+
+/**
+ * Grava as class_ne e os wrappers de um quadro comum com a ordem escolhida (posição 1, 2, 3…
+ * numa numeração só entre as duas tabelas). Reescreve as duas listas da nota.
+ */
+export async function setLinhasQuadro(idNota: number, linhas: LinhaOrdemQuadro[]): Promise<void> {
+  const [delNe, delW] = await Promise.all([
+    supabase.from('nota_explicativa_bp_dre_itens').delete().eq('id_nota_explicativa_bp_dre', idNota),
+    supabase.from('nota_explicativa_bp_dre_wrappers').delete().eq('id_nota_explicativa_bp_dre', idNota),
+  ])
+  if (delNe.error) throw delNe.error
+  if (delW.error) throw delW.error
+  const neRows = linhas.flatMap((l, i) => l.tipo === 'ne' ? [{ id_nota_explicativa_bp_dre: idNota, id_class_nota_explicativa: l.id, ordem: i + 1 }] : [])
+  const wRows = linhas.flatMap((l, i) => l.tipo === 'w' ? [{ id_nota_explicativa_bp_dre: idNota, id_nota_wrapper: l.id, ordem: i + 1 }] : [])
+  if (neRows.length > 0) { const { error } = await supabase.from('nota_explicativa_bp_dre_itens').insert(neRows); if (error) throw error }
+  if (wRows.length > 0) { const { error } = await supabase.from('nota_explicativa_bp_dre_wrappers').insert(wRows); if (error) throw error }
 }
 
 /** Wrappers (com operandos) filtrados por ID — versão direcionada para evitar over-fetch. */

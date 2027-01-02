@@ -2598,7 +2598,7 @@ grant execute on function public.ferramentas_de_teste_ligadas() to authenticated
 
 ### 0003_ordem_dos_wrappers_na_nota.sql   [ PENDENTE ]
 Arquivo: supabase/migrations/0003_ordem_dos_wrappers_na_nota.sql
-Banco: homologação [ ]  produção [ ]
+Banco: homologação [x]  produção [ ]
 O que muda: acrescenta a coluna `ordem` aos wrappers da nota, para escolher a ordem das linhas do quadro.
 Reversão: `alter table public.nota_explicativa_bp_dre_wrappers drop column ordem;`
 
